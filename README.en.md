@@ -54,7 +54,7 @@ The window defaults to `380 × 640` (minimum `340 × 520`), is centered on scree
 2. **Character picker** — a label plus a read-only dropdown (`DisplayName · EnglishName`)
 3. **Detail card** — the selected character's name, `Birthday MM-DD · EnglishName`, and a second-level countdown to the next birthday
 4. **Preview list** — "Next 5 birthdays": each card carries a rank badge, the name and birthday, and a remaining-days badge; clicking a card selects it and syncs the dropdown
-5. **Footer summary** — for example "29 characters · showing top 5 by upcoming birthday"
+5. **Footer summary** — for example "31 characters · showing top 5 by upcoming birthday"
 
 ## Quick start
 
@@ -230,7 +230,7 @@ Birthday data was compiled from public sources and is intended for personal use 
 The data itself is dedicated to the public domain under CC0 1.0 and is free to reuse — see [data/LICENSE](data/LICENSE).
 
 <details>
-<summary><b>Bundled characters (29, grouped by source work)</b></summary>
+<summary><b>Bundled characters (31, grouped by source work)</b></summary>
 
 | English name (JSON key) | Display name | Birthday | Source work (official site) |
 | --- | --- | --- | --- |
@@ -262,6 +262,8 @@ The data itself is dedicated to the public domain under CC0 1.0 and is free to r
 | `SakayoriIroha` | 酒寄彩葉 | 05-11 | [超かぐや姫！](https://www.cho-kaguyahime.com/) |
 | `Kaguya` | かぐや | 07-12 | [超かぐや姫！](https://www.cho-kaguyahime.com/) |
 | `RunamiYachiyo` | 月見ヤチヨ | 08-32 | [超かぐや姫！](https://www.cho-kaguyahime.com/) |
+| `ClaireFrancois` | クレア・フランソワ | 03-28 | [私の推しは悪役令嬢。](https://wataoshi-anime.com/) |
+| `RaeTaylor` | レイ・テイラー | 07-19 | [私の推しは悪役令嬢。](https://wataoshi-anime.com/) |
 | `Tohru` | トール | 06-30 | [小林さんちのメイドラゴン](https://maidragon.jp/) |
 
 > Work titles are given in the original Japanese; the links point to **official sites** (TV anime official site or the publisher's special page). 「わたなれ」 is the official short title of 『わたしが恋人になれるわけないじゃん、ムリムリ！（※ムリじゃなかった!?）』. The original 「安達としまむら」 site (`adashima.jp`) is no longer online, so the TBS anime site is linked instead.

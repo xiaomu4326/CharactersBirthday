@@ -35,6 +35,8 @@ BIRTHDAYS = {'OumiShiori': '04-01',
  'SakayoriIroha': '05-11',
  'Kaguya': '07-12',
  'RunamiYachiyo': '08-32',
+ 'ClaireFrancois': '03-28',
+ 'RaeTaylor': '07-19',
  'Tohru': '06-30'}
 
 NAMES = {'OumiShiori': '近江汐莉',
@@ -65,6 +67,8 @@ NAMES = {'OumiShiori': '近江汐莉',
  'SakayoriIroha': '酒寄彩葉',
  'Kaguya': 'かぐや',
  'RunamiYachiyo': '月見ヤチヨ',
+ 'ClaireFrancois': 'クレア・フランソワ',
+ 'RaeTaylor': 'レイ・テイラー',
  'Tohru': 'トール'}
 
 TRANSLATIONS = {'zh': {'app_title': '角色生日倒计时',

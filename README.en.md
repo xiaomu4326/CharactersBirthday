@@ -25,16 +25,16 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Full selection | A read-only dropdown lists every character, ordered by upcoming birthday as well |
 | Today's birthdays highlighted | At 0 days the badge turns warm `#D08770` and reads "Today"; 1 day reads "Tomorrow" |
 | Automatic midnight rollover | After midnight the cards are rebuilt and the date and labels refreshed — no restart needed |
-| Three languages | The top-right button cycles 中文 → English → 日本語 |
+| Three languages | Settings → Language settings: pick 中文 / English / 日本語; applies immediately and refreshes all texts |
 | Leap-day fallback | February 29 falls back to February 28 in non-leap years |
 | Fictional dates | In-setting birthdays like August 32 still count down, rolling over at midnight on September 1 |
 | HiDPI support | Calls `SetProcessDpiAwareness(1)` on Windows so the UI stays crisp |
 | Birthday reminder (APK only) | A system notification at **09:00** on the birthday; alarms are scheduled ahead through AlarmManager, so it fires even when the app is in the background or has been killed — two upcoming birthdays per character |
-| Settings page | The "Settings" button in the top-right asks what you want to do: "Add character", "Delete character" or "About", each opening its own sub-page |
-| Full pages (APK only) | All four settings pages are **full pages** (back arrow in the app bar, Android back walks the stack), no longer floating dialogs over the main screen |
+| Settings page | The "Settings" button in the top-right opens three groups: "Character settings" (add / delete), "Language settings" and "About" |
+| Full pages (APK only) | Every settings page (menu / character settings / language settings / add / delete / about) is a **full page** (back arrow in the app bar, Android back walks the stack), no longer floating dialogs over the main screen |
 | About page | App icon, short description, version number, license info (code MIT · data CC0 1.0) and a link to the GitHub repository (opens in the browser) |
-| Add characters in-app | Settings → "Add character": fill in key / name / birthday; the desktop build writes back to `data/` while the APK stores it on the device |
-| Delete characters in-app | Settings → "Delete character": pick a character and confirm; the desktop build removes it from `data/`, while the APK records a tombstone so it stays hidden after a restart |
+| Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `data/` while the APK stores it on the device |
+| Delete characters in-app | Settings → Character settings → "Delete character": pick a character and confirm; the desktop build removes it from `data/`, while the APK records a tombstone so it stays hidden after a restart |
 
 The UI uses the soft Nord palette (defined in [app/theme.py](app/theme.py)) — clear contrast without being harsh:
 
@@ -50,7 +50,7 @@ The UI uses the soft Nord palette (defined in [app/theme.py](app/theme.py)) — 
 
 The window defaults to `380 × 640` (minimum `340 × 520`), is centered on screen at startup, and is split into five blocks from top to bottom:
 
-1. **Dark header** — app title, today's date, and the "Settings" / language buttons in the top-right corner
+1. **Dark header** — app title, current date and time (to the second), and the "Settings" button in the top-right corner
 2. **Character picker** — a label plus a read-only dropdown (`DisplayName · EnglishName`)
 3. **Detail card** — the selected character's name, `Birthday MM-DD · EnglishName`, and a second-level countdown to the next birthday
 4. **Preview list** — "Next 5 birthdays": each card carries a rank badge, the name and birthday, and a remaining-days badge; clicking a card selects it and syncs the dropdown
@@ -159,7 +159,7 @@ The UI shows "DisplayName · EnglishName", and the English name doubles as the i
 
 ### Adding a character
 
-**Option 1 — inside the app.** Click **Settings** → **Add character** and fill in the key, display name and birthday, then save (on the APK this is a full page with a back arrow). The desktop build immediately rewrites both JSON files; the APK keeps custom characters in the device's local storage (it does not touch the embedded `data.py`, and they are removed when the app is uninstalled). Either way the UI refreshes right away with the new character selected, and the page stays open so you can keep adding.
+**Option 1 — inside the app.** Click **Settings** → **Character settings** → **Add character** and fill in the key, display name and birthday, then save (on the APK this is a full page with a back arrow). The desktop build immediately rewrites both JSON files; the APK keeps custom characters in the device's local storage (it does not touch the embedded `data.py`, and they are removed when the app is uninstalled). Either way the UI refreshes right away with the new character selected, and the page stays open so you can keep adding.
 
 - The key is required and must not collide with an existing one. The display name may be left empty — the key is then used as the name.
 - The birthday accepts `MM-DD`, `M-D`, `MM/DD`, `MM.DD` and similar; it is normalized to `MM-DD` on save. `02-29` is valid.
@@ -170,7 +170,7 @@ The order of entries in the JSON files does not matter — everything is re-sort
 
 ### Deleting a character
 
-Open **Settings** → **Delete character**, pick the character on the sub-page, and confirm to remove it from the list.
+Open **Settings** → **Character settings** → **Delete character**, pick the character on the sub-page, and confirm to remove it from the list.
 
 - **Desktop**: the key is removed from both `characters_birthday_data.json` and `characters_name.json`. This cannot be undone from the app (git can still restore the file).
 - **APK**: characters added in-app are removed from device storage; built-in characters live inside the packaged data and cannot be rewritten at runtime, so a tombstone (`deleted_characters`) is recorded instead and they stay hidden after a restart. To restore one, add it back with **＋ Add character** using the same key and fill in the birthday again — the tombstone is cleared automatically.
@@ -183,7 +183,7 @@ Open **Settings** → **Delete character**, pick the character on the sub-page, 
 | --- | --- |
 | `{top}` | `preview_title`, `total_count` (size of the Top-N list) |
 | `{n}` | `total_count` (total number of characters) |
-| `{year}` `{month}` `{day}` | `date_format` (the date in the header) |
+| `{year}` `{month}` `{day}` `{hour}` `{minute}` `{second}` | `date_format` (the date and time in the header, zero-padded) |
 
 **Adding a language** takes three changes:
 

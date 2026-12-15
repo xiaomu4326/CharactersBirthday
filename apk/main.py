@@ -72,11 +72,6 @@ REMINDER_ID_BASE = 1000   # 定时通知 id 起点，避开即时通知用的 id
 REMINDER_CHANNEL_ID = "birthday_reminders"
 
 
-def _next_lang(current):
-    """返回切换顺序中的下一个语言代码。"""
-    return LANG_ORDER[(LANG_ORDER.index(current) + 1) % len(LANG_ORDER)]
-
-
 def _normalize_birthday(text):
     """把生日文本规范成 "MM-DD"（允许 4-1、04/01 这类写法）；非法时返回 None。
 
@@ -323,12 +318,6 @@ def main(page: ft.Page):
     subtitle_text = ft.Text("", size=FONT_SUB, color=HEADER_SUB,
                             text_align=ft.TextAlign.CENTER)
 
-    lang_button = ft.TextButton(
-        content=ft.Text(LANG_NAMES[state["lang"]], size=FONT_META, color=HEADER_SUB),
-        on_click=lambda e: _toggle_lang(),
-        style=ft.ButtonStyle(color=HEADER_SUB),
-    )
-
     settings_button = ft.TextButton(
         content=ft.Text("", size=FONT_META, color=HEADER_SUB),
         on_click=lambda e: _open_settings(),
@@ -502,28 +491,33 @@ def main(page: ft.Page):
             card_badges.append((badge_box, badge_text, en))
             cards_list.controls.append(card)
 
+    def _refresh_clock():
+        # 顶部显示当前日期与时间，精确到秒
+        now = datetime.now()
+        subtitle_text.value = t(
+            "date_format",
+            year=now.year, month=now.month, day=now.day,
+            hour=now.hour, minute=now.minute, second=now.second,
+        )
+
     def _apply_lang():
         # 按当前语言刷新所有静态文案与徽章
         page.title = t("app_title")
         title_text.value = t("app_title")
-        subtitle_text.value = t(
-            "date_format",
-            year=state["today"].year,
-            month=state["today"].month,
-            day=state["today"].day,
-        )
+        _refresh_clock()
         select_label.value = t("select_character")
         detail_caption.value = t("until_next_birthday")
         section.value = t("preview_title", top=state["top_count"])
         footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
-        lang_button.content.value = LANG_NAMES[state["lang"]]
         settings_button.content.value = t("settings")
         _refresh_badges()
         _refresh_detail()
 
-    def _toggle_lang():
-        # 点击语言按钮：切换到下一语言并刷新界面文案
-        state["lang"] = _next_lang(state["lang"])
+    def _set_lang(lang):
+        # 在 设置 → 语言设置 里选定语言后切换并刷新界面文案
+        if lang == state["lang"]:
+            return
+        state["lang"] = lang
         _apply_lang()
         page.update()
         # 文案变了，已排的闹钟正文也要跟着换成新语言
@@ -618,12 +612,12 @@ def main(page: ft.Page):
                 t("settings"),
                 [
                     _settings_entry(
-                        f"＋ {t('add_character')}", TEXT,
-                        lambda e: _open_settings("add"),
+                        t("character_settings"), TEXT,
+                        lambda e: _open_settings("characters"),
                     ),
                     _settings_entry(
-                        f"－ {t('delete_character')}", ERROR,
-                        lambda e: _open_settings("delete"),
+                        t("language_settings"), TEXT,
+                        lambda e: _open_settings("language"),
                     ),
                     _settings_entry(
                         t("about"), TEXT,
@@ -631,6 +625,50 @@ def main(page: ft.Page):
                     ),
                 ],
                 "/settings",
+            )
+
+        if view == "characters":
+            return _page(
+                f"{t('settings')} · {t('character_settings')}",
+                [
+                    _settings_entry(
+                        f"＋ {t('add_character')}", TEXT,
+                        lambda e: _open_settings("add"),
+                    ),
+                    _settings_entry(
+                        f"－ {t('delete_character')}", ERROR,
+                        lambda e: _open_settings("delete"),
+                    ),
+                ],
+                "/settings/characters",
+            )
+
+        if view == "language":
+            def _choose_lang(code):
+                # 选定语言：切换界面，并把设置栈用新语言重建（返回时菜单也是新语言）
+                if code == state["lang"]:
+                    return
+                _set_lang(code)
+                idx = next((i for i, v in enumerate(page.views)
+                            if getattr(v, "route", None) == "/settings"), None)
+                if idx is not None:
+                    del page.views[idx:]
+                    page.views.append(_settings_view("menu"))
+                    page.views.append(_settings_view("language"))
+                page.update()
+
+            entries = []
+            for code in LANG_ORDER:
+                is_current = code == state["lang"]
+                entries.append(_settings_entry(
+                    ("✓ " if is_current else "   ") + LANG_NAMES[code],
+                    ACCENT if is_current else TEXT,
+                    lambda e, c=code: _choose_lang(c),
+                ))
+            return _page(
+                f"{t('settings')} · {t('language_settings')}",
+                entries,
+                "/settings/language",
             )
 
         if view == "add":
@@ -1039,9 +1077,10 @@ def main(page: ft.Page):
                 pass
 
     async def _tick():
-        # 每秒刷新一次倒计时；跨天时重新排序卡片并刷新日期相关文案
+        # 每秒刷新一次倒计时与时钟；跨天时重新排序卡片并刷新日期相关文案
         while True:
             _refresh_detail()
+            _refresh_clock()
             new_today = date.today()
             if new_today != state["today"]:
                 state["today"] = new_today
@@ -1067,7 +1106,7 @@ def main(page: ft.Page):
     header = ft.Container(
         content=ft.Column(
             [
-                ft.Row([settings_button, lang_button],
+                ft.Row([settings_button],
                        alignment=ft.MainAxisAlignment.END),
                 title_text,
                 subtitle_text,

@@ -3,7 +3,7 @@ import re
 import tkinter as tk
 import tkinter.ttk as ttk
 import webbrowser
-from datetime import date
+from datetime import date, datetime
 from tkinter import messagebox
 
 from . import appInfo, fileOperations, paths, remainDays, theme
@@ -47,11 +47,6 @@ def _normalize_birthday(text):
     if not (1 <= month <= 12 and 1 <= day <= 32):
         return None
     return f"{month:02d}-{day:02d}"
-
-
-def _next_lang(current):
-    """返回切换顺序中的下一个语言代码。"""
-    return LANG_ORDER[(LANG_ORDER.index(current) + 1) % len(LANG_ORDER)]
 
 
 def _top_characters(limit=5):
@@ -205,10 +200,18 @@ def build_window():
                 bg=theme.ACCENT_TODAY if is_today else theme.ACCENT,
             )
 
+    def _refresh_clock():
+        # 顶部显示当前日期与时间，精确到秒
+        now = datetime.now()
+        subtitle.config(text=t("date_format",
+                               year=now.year, month=now.month, day=now.day,
+                               hour=now.hour, minute=now.minute, second=now.second))
+
     def _tick():
-        # 每秒刷新一次倒计时；跨天时重新排序卡片并刷新日期相关文案
+        # 每秒刷新一次倒计时与时钟；跨天时重新排序卡片并刷新日期相关文案
         nonlocal today, today_key
         _refresh_detail()
+        _refresh_clock()
         new_today = date.today()
         if new_today != today:
             today = new_today
@@ -223,20 +226,18 @@ def build_window():
         # 按当前语言刷新所有静态文案与徽章
         root.title(t("app_title"))
         title.config(text=t("app_title"))
-        subtitle.config(text=t("date_format",
-                               year=today.year, month=today.month, day=today.day))
+        _refresh_clock()
         select_label.config(text=t("select_character"))
         detail_caption.config(text=t("until_next_birthday"))
         section.config(text=t("preview_title", top=top_count))
         footer.config(text=t("total_count", n=len(all_characters), top=top_count))
-        lang_button.config(text=LANG_NAMES[translator.lang])
         settings_button.config(text=t("settings"))
         _refresh_badges()
         _refresh_detail()
 
-    def _toggle_lang():
-        # 点击语言按钮：切换到下一语言并刷新界面文案
-        translator.set_lang(_next_lang(translator.lang))
+    def _set_lang(lang):
+        # 在设置 → 语言设置里选定语言后，刷新整个界面
+        translator.set_lang(lang)
         _apply_lang()
 
     # ---------- 设置：添加 / 删除角色 ----------
@@ -320,31 +321,59 @@ def build_window():
                              relief="flat", bd=0, font=theme.FONT_SUB,
                              cursor="hand2", padx=16, pady=5)
 
-        # ---------- 菜单：选择要做的事 ----------
+        # ---------- 菜单项样式 ----------
+        def _menu_button(text, command, danger=False, accent=False):
+            fg = theme.ERROR if danger else (theme.ACCENT if accent else theme.TEXT)
+            tk.Button(content, text=text, command=command, anchor="w",
+                      bg=theme.CARD_BG,
+                      fg=fg,
+                      activebackground=theme.CARD_BORDER,
+                      activeforeground=fg,
+                      relief="flat", bd=0, font=theme.FONT_SUB,
+                      cursor="hand2", padx=14, pady=10,
+                      highlightthickness=1,
+                      highlightbackground=theme.CARD_BORDER).pack(
+                          fill="x", pady=(0, 8))
+
+        # ---------- 设置菜单：角色设置 / 语言设置 / 关于 ----------
         def _render_menu():
             view["name"] = "menu"
             _clear()
             dialog.title(t("settings"))
             heading.config(text=t("settings"))
-
-            for text, command, danger in (
-                (f"＋ {t('add_character')}", _render_add, False),
-                (f"－ {t('delete_character')}", _render_delete, True),
-                (t("about"), _render_about, False),
-            ):
-                tk.Button(content, text=text, command=command, anchor="w",
-                          bg=theme.CARD_BG,
-                          fg=(theme.ERROR if danger else theme.TEXT),
-                          activebackground=theme.CARD_BORDER,
-                          activeforeground=(theme.ERROR if danger else theme.TEXT),
-                          relief="flat", bd=0, font=theme.FONT_SUB,
-                          cursor="hand2", padx=14, pady=10,
-                          highlightthickness=1,
-                          highlightbackground=theme.CARD_BORDER).pack(
-                              fill="x", pady=(0, 8))
-
+            _menu_button(t("character_settings"), _render_character_settings)
+            _menu_button(t("language_settings"), _render_language)
+            _menu_button(t("about"), _render_about)
             _plain_button(_button_row(), t("btn_close"), dialog.destroy).pack(side="right")
             _center()
+
+        # ---------- 角色设置：添加 / 删除角色 ----------
+        def _render_character_settings():
+            view["name"] = "characters"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('character_settings')}")
+            heading.config(text=f"{t('settings')} · {t('character_settings')}")
+            _menu_button(f"＋ {t('add_character')}", _render_add)
+            _menu_button(f"－ {t('delete_character')}", _render_delete, danger=True)
+            _plain_button(_button_row(), t("btn_back"), _render_menu).pack(side="right")
+            _center()
+
+        # ---------- 语言设置：直接选择语言 ----------
+        def _render_language():
+            view["name"] = "language"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('language_settings')}")
+            heading.config(text=f"{t('settings')} · {t('language_settings')}")
+            for code in LANG_ORDER:
+                is_current = code == translator.lang
+                _menu_button(("✓ " if is_current else "   ") + LANG_NAMES[code],
+                             lambda c=code: _choose_lang(c), accent=is_current)
+            _plain_button(_button_row(), t("btn_back"), _render_menu).pack(side="right")
+            _center()
+
+        def _choose_lang(code):
+            _set_lang(code)
+            _render_language()
 
         # ---------- 添加子页 ----------
         def _render_add():
@@ -393,7 +422,7 @@ def build_window():
 
             row = _button_row()
             _primary_button(row, t("btn_save"), _commit_add).pack(side="right")
-            _plain_button(row, t("btn_back"), _render_menu).pack(side="right", padx=(0, 8))
+            _plain_button(row, t("btn_back"), _render_character_settings).pack(side="right", padx=(0, 8))
             _center()
             key_entry.focus_set()
 
@@ -450,7 +479,7 @@ def build_window():
             row = _button_row()
             _primary_button(row, t("btn_delete"), _commit_delete,
                             danger=True).pack(side="right")
-            _plain_button(row, t("btn_back"), _render_menu).pack(side="right", padx=(0, 8))
+            _plain_button(row, t("btn_back"), _render_character_settings).pack(side="right", padx=(0, 8))
             _center()
 
         # ---------- 关于子页 ----------
@@ -500,10 +529,12 @@ def build_window():
             _plain_button(row, t("btn_back"), _render_menu).pack(side="right")
             _center()
 
-        # Esc：子页里返回菜单，菜单里关闭窗口
+        # Esc：逐层返回（添加/删除 → 角色设置 → 菜单），在菜单里关闭窗口
         def _on_escape(event):
             if view["name"] == "menu":
                 dialog.destroy()
+            elif view["name"] in ("add", "delete"):
+                _render_character_settings()
             else:
                 _render_menu()
 
@@ -517,14 +548,6 @@ def build_window():
 
     topbar = tk.Frame(header, bg=theme.HEADER_BG)
     topbar.pack(fill="x")
-    lang_button = tk.Button(topbar, command=_toggle_lang,
-                            bg=theme.HEADER_BG, fg=theme.HEADER_SUB,
-                            activebackground=theme.HEADER_BG,
-                            activeforeground=theme.HEADER_FG,
-                            relief="flat", bd=0, font=theme.FONT_META,
-                            cursor="hand2", padx=8, pady=2)
-    lang_button.pack(side="right", padx=12, pady=(10, 0))
-
     settings_button = tk.Button(topbar, command=_open_settings,
                                 bg=theme.HEADER_BG, fg=theme.HEADER_SUB,
                                 activebackground=theme.HEADER_BG,

@@ -11,6 +11,8 @@
     "no_data": "暂无角色数据",
     "date_format": "{year}年{month}月{day}日 {hour:02d}:{minute:02d}:{second:02d}",
     "add_character": "添加角色",
+    "edit_character": "修改角色信息",
+    "edit_pick": "选择要修改的角色",
     "field_key": "键名",
     "field_name": "角色名",
     "field_birthday": "生日",
@@ -39,6 +41,7 @@
     "btn_open_link": "打开链接",
     "license_label": "许可证",
     "license_text": "代码 MIT · 角色数据 CC0 1.0",
+    "ai_note": "本应用由 AI 生成 · 模型：DeepSeek Flash（deepseek-flash）",
     "no_such_date": "无对应日期",
     "delete_pick": "选择要删除的角色",
     "no_characters": "没有可删除的角色"

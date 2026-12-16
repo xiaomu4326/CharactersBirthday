@@ -60,6 +60,8 @@ LANG_NAMES = {"zh": "中文", "en": "English", "ja": "日本語"}
 CUSTOM_STORAGE_KEY = "custom_characters"
 # 已删除的内置角色（墓碑）：内置数据随包分发不能改，只能记下"别显示它"
 DELETED_STORAGE_KEY = "deleted_characters"
+# 内置角色被修改后的覆盖信息：键名 -> {"name", "birthday"}（包内 data.py 改不了）
+EDITED_STORAGE_KEY = "edited_characters"
 
 # ---------- 生日提醒（Android AlarmManager 定时通知） ----------
 # 以前只在 App 运行（前台/后台）时才发通知，因为那是 Python 的每秒循环里判断的；
@@ -285,6 +287,7 @@ def main(page: ft.Page):
         "notified_date": None,
         "custom": {},      # 应用内添加的角色：键名 -> {"name", "birthday"}
         "deleted": set(),  # 已删除的内置角色键名（重启后也不显示）
+        "edited": {},      # 修改角色信息后的覆盖值：键名 -> {"name", "birthday"}
     }
     state["today_key"] = f"{state['today'].month:02d}-{state['today'].day:02d}"
 
@@ -636,6 +639,10 @@ def main(page: ft.Page):
                         lambda e: _open_settings("add"),
                     ),
                     _settings_entry(
+                        t("edit_character"), TEXT,
+                        lambda e: _open_settings("edit"),
+                    ),
+                    _settings_entry(
                         f"－ {t('delete_character')}", ERROR,
                         lambda e: _open_settings("delete"),
                     ),
@@ -705,6 +712,79 @@ def main(page: ft.Page):
                 "/settings/add",
             )
 
+        if view == "edit":
+            initial = state["selected"] if state["selected"] in state["all"] else (
+                state["all"][0] if state["all"] else None
+            )
+            edit_dropdown = ft.Dropdown(
+                label=t("edit_pick"),
+                options=[
+                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
+                    for en in state["all"]
+                ],
+                value=initial,
+                text_size=FONT_SUB,
+                fill_color=CARD_BG,
+                border_color=CARD_BORDER,
+                color=TEXT,
+                menu_height=_dropdown_menu_height(),
+                enable_filter=True,
+            )
+            key_field = ft.TextField(label=t("field_key"), text_size=FONT_SUB,
+                                     color=TEXT, border_color=CARD_BORDER,
+                                     filled=True, fill_color=CARD_BG)
+            name_field = ft.TextField(label=t("field_name"), text_size=FONT_SUB,
+                                      color=TEXT, border_color=CARD_BORDER,
+                                      filled=True, fill_color=CARD_BG,
+                                      hint_text=t("hint_name_default"))
+            birthday_field = ft.TextField(label=t("field_birthday"),
+                                          text_size=FONT_SUB,
+                                          color=TEXT, border_color=CARD_BORDER,
+                                          filled=True, fill_color=CARD_BG,
+                                          hint_text=t("hint_birthday_format"))
+            error_text = ft.Text("", size=FONT_META, color=ERROR)
+
+            def _fill_edit_fields(en):
+                # 把选中角色的当前信息填进输入框
+                key_field.value = en or ""
+                name_field.value = NAMES.get(en, en) if en else ""
+                birthday_field.value = BIRTHDAYS.get(en, "") if en else ""
+                error_text.value = ""
+
+            _fill_edit_fields(initial)
+
+            def _after_edit(new_key):
+                # 保存成功：重建候选并回填修改后的信息，留在编辑页
+                edit_dropdown.options = [
+                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
+                    for en in state["all"]
+                ]
+                edit_dropdown.value = new_key
+                _fill_edit_fields(new_key)
+
+            def _save_edit(e):
+                original = edit_dropdown.value
+                if not original or original not in BIRTHDAYS:
+                    error_text.value = t("err_no_selection")
+                    page.update()
+                    return
+                page.run_task(_commit_edit, original, key_field, name_field,
+                              birthday_field, error_text, _after_edit)
+
+            edit_dropdown.on_select = lambda e: _fill_edit_fields(e.control.value)
+            return _page(
+                f"{t('settings')} · {t('edit_character')}",
+                [
+                    edit_dropdown,
+                    key_field,
+                    name_field,
+                    birthday_field,
+                    error_text,
+                    _action_button(t("btn_save"), _save_edit),
+                ],
+                "/settings/edit",
+            )
+
         if view == "delete":
             delete_dropdown = ft.Dropdown(
                 label=t("delete_pick"),
@@ -769,6 +849,7 @@ def main(page: ft.Page):
                 ),
                 ft.Text(f"{t('license_label')}  {t('license_text')}",
                         size=FONT_META, color=SUBTEXT),
+                ft.Text(t("ai_note"), size=FONT_META, color=SUBTEXT),
                 ft.Text(t("github_label"), size=FONT_META, color=SUBTEXT),
                 ft.Container(
                     content=ft.Text(GITHUB_URL, size=FONT_META, color=ACCENT),
@@ -849,6 +930,85 @@ def main(page: ft.Page):
         # 新角色的生日也排进系统闹钟（保存后立刻生效，不必等下次启动）
         await _schedule_reminders([key])
 
+    async def _commit_edit(original, key_field, name_field, birthday_field,
+                           error_text, after_success=None):
+        # 校验 → 写本地存储 → 刷新界面；失败时留在页内提示
+        if original not in BIRTHDAYS:
+            error_text.value = t("err_no_selection")
+            page.update()
+            return
+        new_key = (key_field.value or "").strip()
+        name = (name_field.value or "").strip()
+        birthday = _normalize_birthday(birthday_field.value)
+
+        if not new_key:
+            error_text.value = t("err_key_required")
+            page.update()
+            return
+        if birthday is None:
+            error_text.value = t("err_birthday_invalid")
+            page.update()
+            return
+        if new_key != original and new_key in BIRTHDAYS:
+            error_text.value = t("err_key_exists", key=new_key)
+            page.update()
+            return
+
+        display = name or new_key
+        renamed = new_key != original
+        new_custom = dict(state["custom"])
+        new_deleted = set(state["deleted"])
+        new_edited = dict(state["edited"])
+        if not renamed and original in new_custom:
+            # 应用内添加的角色、同键修改：直接更新自定义记录
+            new_custom[original] = {"name": display, "birthday": birthday}
+            new_edited.pop(original, None)
+        else:
+            # 其余情况记进「编辑覆盖」：同键修改内置角色，或任何改键名的修改
+            new_edited[new_key] = {"name": display, "birthday": birthday}
+            if renamed:
+                new_custom.pop(original, None)
+                new_edited.pop(original, None)
+                new_deleted.add(original)      # 旧键不再显示（内置键即记墓碑）
+                new_deleted.discard(new_key)   # 新键若曾被删（原内置键），恢复显示
+
+        storage = _storage(page)
+        if storage is None:
+            error_text.value = t("err_save_failed", error="storage unavailable")
+            page.update()
+            return
+        try:
+            await storage.set(CUSTOM_STORAGE_KEY,
+                              json.dumps(new_custom, ensure_ascii=False))
+            await storage.set(DELETED_STORAGE_KEY,
+                              json.dumps(sorted(new_deleted), ensure_ascii=False))
+            await storage.set(EDITED_STORAGE_KEY,
+                              json.dumps(new_edited, ensure_ascii=False))
+        except Exception as exc:       # 存储失败则放弃，不留下半条数据
+            error_text.value = t("err_save_failed", error=str(exc))
+            page.update()
+            return
+
+        state["custom"] = new_custom
+        state["deleted"] = new_deleted
+        state["edited"] = new_edited
+        if renamed:
+            BIRTHDAYS.pop(original, None)
+            NAMES.pop(original, None)
+        # 生日可能改了、键名也可能改了：先把旧闹钟全撤掉，再按新信息重排
+        await _cancel_reminders(original)
+        if renamed:
+            await _cancel_reminders(new_key)
+        BIRTHDAYS[new_key] = birthday
+        NAMES[new_key] = display
+        _build_cards()
+        _apply_lang()
+        _select(new_key)
+        await _schedule_reminders([new_key])
+        if after_success is not None:
+            after_success(new_key)     # 编辑页：刷新候选并回填修改后的信息
+        page.update()
+
     # ---------- 删除角色 ----------
     def _confirm_delete(en=None, after_success=None):
         # 删除指定角色（默认取当前选中的）：先弹确认框
@@ -890,6 +1050,8 @@ def main(page: ft.Page):
 
         new_custom = dict(state["custom"])
         new_deleted = set(state["deleted"])
+        new_edited = dict(state["edited"])
+        new_edited.pop(en, None)    # 同时清掉这个角色的编辑覆盖
         if en in new_custom:
             new_custom.pop(en)      # 应用内添加的角色：直接从自定义里去掉
         else:
@@ -914,6 +1076,10 @@ def main(page: ft.Page):
                 DELETED_STORAGE_KEY,
                 json.dumps(sorted(new_deleted), ensure_ascii=False),
             )
+            await storage.set(
+                EDITED_STORAGE_KEY,
+                json.dumps(new_edited, ensure_ascii=False),
+            )
         except Exception as exc:
             page.show_dialog(
                 ft.SnackBar(
@@ -926,6 +1092,7 @@ def main(page: ft.Page):
 
         state["custom"] = new_custom
         state["deleted"] = new_deleted
+        state["edited"] = new_edited
         BIRTHDAYS.pop(en, None)
         NAMES.pop(en, None)
         page.pop_dialog()
@@ -952,6 +1119,7 @@ def main(page: ft.Page):
         storage = _storage(page)
         raw = None
         raw_deleted = None
+        raw_edited = None
         if storage is not None:
             try:
                 raw = await storage.get(CUSTOM_STORAGE_KEY)
@@ -961,6 +1129,10 @@ def main(page: ft.Page):
                 raw_deleted = await storage.get(DELETED_STORAGE_KEY)
             except Exception:
                 raw_deleted = None
+            try:
+                raw_edited = await storage.get(EDITED_STORAGE_KEY)
+            except Exception:
+                raw_edited = None
         if raw:
             try:
                 stored = json.loads(raw)
@@ -991,6 +1163,24 @@ def main(page: ft.Page):
                     if BIRTHDAYS.pop(name, None) is not None:
                         NAMES.pop(name, None)
                         changed = True
+        if raw_edited:
+            # 读回「修改角色信息」的覆盖值：同键修改内置角色、或改过键名的角色
+            try:
+                edited = json.loads(raw_edited)
+            except (TypeError, ValueError):
+                edited = {}
+            if isinstance(edited, dict):
+                for key, item in edited.items():
+                    if not isinstance(item, dict) or key in state["deleted"]:
+                        continue
+                    birthday = _normalize_birthday(item.get("birthday", ""))
+                    if birthday is None:
+                        continue
+                    display = (item.get("name") or key).strip() or key
+                    state["edited"][key] = {"name": display, "birthday": birthday}
+                    BIRTHDAYS[key] = birthday
+                    NAMES[key] = display
+                    changed = True
         if changed:
             _build_cards()
             _apply_lang()

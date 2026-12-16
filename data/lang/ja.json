@@ -11,6 +11,8 @@
     "no_data": "データなし",
     "date_format": "{year}年{month}月{day}日 {hour:02d}:{minute:02d}:{second:02d}",
     "add_character": "キャラクター追加",
+    "edit_character": "キャラクター情報を編集",
+    "edit_pick": "編集するキャラクター",
     "field_key": "キー",
     "field_name": "表示名",
     "field_birthday": "誕生日",
@@ -39,6 +41,7 @@
     "btn_open_link": "リンクを開く",
     "license_label": "ライセンス",
     "license_text": "コード MIT ／ キャラクターデータ CC0 1.0",
+    "ai_note": "このアプリは AI で生成されました · モデル：DeepSeek Flash（deepseek-flash）",
     "no_such_date": "存在しない日付",
     "delete_pick": "削除するキャラクター",
     "no_characters": "削除できるキャラクターがいません"

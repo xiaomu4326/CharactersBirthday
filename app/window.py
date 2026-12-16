@@ -354,6 +354,7 @@ def build_window():
             dialog.title(f"{t('settings')} · {t('character_settings')}")
             heading.config(text=f"{t('settings')} · {t('character_settings')}")
             _menu_button(f"＋ {t('add_character')}", _render_add)
+            _menu_button(t("edit_character"), _render_edit)
             _menu_button(f"－ {t('delete_character')}", _render_delete, danger=True)
             _plain_button(_button_row(), t("btn_back"), _render_menu).pack(side="right")
             _center()
@@ -425,6 +426,97 @@ def build_window():
             _plain_button(row, t("btn_back"), _render_character_settings).pack(side="right", padx=(0, 8))
             _center()
             key_entry.focus_set()
+
+        # ---------- 修改角色信息子页 ----------
+        def _render_edit():
+            view["name"] = "edit"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('edit_character')}")
+            heading.config(text=f"{t('settings')} · {t('edit_character')}")
+
+            _hint(t("edit_pick"))
+            edit_combo = ttk.Combobox(content, state="readonly", font=theme.FONT_SUB)
+            edit_combo.pack(fill="x", pady=(4, 6))
+            key_entry = _field(t("field_key"))
+            name_entry = _field(t("field_name"), t("hint_name_default"))
+            birthday_entry = _field(t("field_birthday"), t("hint_birthday_format"))
+            edit_error = _error_label()
+            target = {"key": None}
+
+            def _fill_fields(en):
+                # 把选中角色的当前信息填进输入框
+                target["key"] = en
+                for entry in (key_entry, name_entry, birthday_entry):
+                    entry.delete(0, "end")
+                if en is None:
+                    return
+                key_entry.insert(0, en)
+                name_entry.insert(0, names.get(en, en))
+                birthday_entry.insert(0, fileOperations.read_selected_character_birthday(en) or "")
+
+            def _on_pick(event):
+                index = edit_combo.current()
+                if 0 <= index < len(all_characters):
+                    edit_error.config(text="")
+                    _fill_fields(all_characters[index])
+
+            def _refresh_edit_picker(select_key=None):
+                # 重建候选并把选中角色的当前信息填进输入框
+                values = [f"{names.get(en, en)} · {en}" for en in all_characters]
+                edit_combo.config(values=values)
+                if not values:
+                    edit_combo.set("")
+                    _fill_fields(None)
+                    edit_error.config(text=t("no_characters"))
+                    return
+                if select_key is not None and select_key in all_characters:
+                    edit_combo.current(all_characters.index(select_key))
+                elif edit_combo.current() < 0:
+                    fallback = selected["en"] if selected["en"] in all_characters else all_characters[0]
+                    edit_combo.current(all_characters.index(fallback))
+                _fill_fields(all_characters[edit_combo.current()])
+                edit_error.config(text="")
+
+            edit_combo.bind("<<ComboboxSelected>>", _on_pick)
+
+            def _commit_edit():
+                original = target["key"]
+                if original is None or original not in all_characters:
+                    edit_error.config(text=t("err_no_selection"))
+                    return
+                key = key_entry.get().strip()
+                name = name_entry.get().strip()
+                birthday = _normalize_birthday(birthday_entry.get())
+                if not key:
+                    edit_error.config(text=t("err_key_required"))
+                    key_entry.focus_set()
+                    return
+                if birthday is None:
+                    edit_error.config(text=t("err_birthday_invalid"))
+                    birthday_entry.focus_set()
+                    return
+                if key != original and fileOperations.character_exists(key):
+                    edit_error.config(text=t("err_key_exists", key=key))
+                    key_entry.focus_set()
+                    return
+                try:
+                    new_key, _display, _birthday = fileOperations.update_character(
+                        original, key, name, birthday)
+                except (OSError, ValueError) as exc:
+                    edit_error.config(text=t("err_save_failed", error=exc))
+                    return
+                _reload_characters(new_key)
+                _refresh_edit_picker(new_key)
+                _center()
+
+            for entry in (key_entry, name_entry, birthday_entry):
+                entry.bind("<Return>", lambda event: _commit_edit())
+
+            row = _button_row()
+            _primary_button(row, t("btn_save"), _commit_edit).pack(side="right")
+            _plain_button(row, t("btn_back"), _render_character_settings).pack(side="right", padx=(0, 8))
+            _refresh_edit_picker(selected["en"])
+            _center()
 
         # ---------- 删除子页 ----------
         def _render_delete():
@@ -517,6 +609,10 @@ def build_window():
                      fg=theme.TEXT, font=theme.FONT_META, anchor="w",
                      justify="left", wraplength=200).pack(side="left", padx=(8, 0))
 
+            tk.Label(content, text=t("ai_note"), bg=theme.BG, fg=theme.SUBTEXT,
+                     font=theme.FONT_META, anchor="w", justify="left",
+                     wraplength=250).pack(fill="x", pady=(10, 0))
+
             tk.Label(content, text=t("github_label"), bg=theme.BG, fg=theme.SUBTEXT,
                      font=theme.FONT_META, anchor="w").pack(fill="x", pady=(10, 0))
             link = tk.Label(content, text=appInfo.GITHUB_URL, bg=theme.BG,
@@ -533,7 +629,7 @@ def build_window():
         def _on_escape(event):
             if view["name"] == "menu":
                 dialog.destroy()
-            elif view["name"] in ("add", "delete"):
+            elif view["name"] in ("add", "delete", "edit"):
                 _render_character_settings()
             else:
                 _render_menu()

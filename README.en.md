@@ -30,10 +30,11 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Fictional dates | In-setting birthdays like August 32 still count down, rolling over at midnight on September 1 |
 | HiDPI support | Calls `SetProcessDpiAwareness(1)` on Windows so the UI stays crisp |
 | Birthday reminder (APK only) | A system notification at **09:00** on the birthday; alarms are scheduled ahead through AlarmManager, so it fires even when the app is in the background or has been killed — two upcoming birthdays per character |
-| Settings page | The "Settings" button in the top-right opens three groups: "Character settings" (add / delete), "Language settings" and "About" |
+| Settings page | The "Settings" button in the top-right opens three groups: "Character settings" (add / edit / delete), "Language settings" and "About" |
 | Full pages (APK only) | Every settings page (menu / character settings / language settings / add / delete / about) is a **full page** (back arrow in the app bar, Android back walks the stack), no longer floating dialogs over the main screen |
-| About page | App icon, short description, version number, license info (code MIT · data CC0 1.0) and a link to the GitHub repository (opens in the browser) |
+| About page | App icon, short description, version number, license info (code MIT · data CC0 1.0), an **AI-generated note (model: DeepSeek Flash / deepseek-flash)** and a link to the GitHub repository (opens in the browser) |
 | Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `data/` while the APK stores it on the device |
+| Edit character info | Settings → Character settings → "Edit character": pick a character and change key / name / birthday (changing the key renames it); the desktop build rewrites `data/`, the APK keeps the edit in device storage |
 | Delete characters in-app | Settings → Character settings → "Delete character": pick a character and confirm; the desktop build removes it from `data/`, while the APK records a tombstone so it stays hidden after a restart |
 
 The UI uses the soft Nord palette (defined in [app/theme.py](app/theme.py)) — clear contrast without being harsh:
@@ -167,6 +168,13 @@ The UI shows "DisplayName · EnglishName", and the English name doubles as the i
 **Option 2 — edit the JSON by hand.** Add the same key to **both** `characters_birthday_data.json` and `characters_name.json`; if you also maintain the APK build, sync `BIRTHDAYS` and `NAMES` in [apk/data.py](apk/data.py).
 
 The order of entries in the JSON files does not matter — everything is re-sorted by remaining days at startup.
+
+### Editing a character
+
+Open **Settings** → **Character settings** → **Edit character**, pick a character from the dropdown — the key / name / birthday fields are prefilled with its current values — change what you need and press **Save**. Changing the key renames the character (the old key disappears); a key must not collide with another character.
+
+- **Desktop**: the two JSON files under `data/` are rewritten in place; after saving, the main screen refreshes and selects that character, and the edit page stays open with the updated values.
+- **APK**: the packaged `data.py` cannot be rewritten, so edits are stored on the device in `edited_characters` (`{"key": {"name": "display name", "birthday": "MM-DD"}}`) and re-applied to memory at startup; characters added in-app are updated directly in `custom_characters`.
 
 ### Deleting a character
 

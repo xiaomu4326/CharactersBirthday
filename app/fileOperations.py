@@ -100,6 +100,45 @@ def add_character(character_name, display_name, birthday):
     return character_name, display_name, birthday
 
 
+def update_character(original_key, new_key, display_name, birthday):
+    """修改一个角色的信息：键名、显示名、生日都可改。
+
+    参数:
+        original_key: 要修改的角色原键名。
+        new_key: 修改后的键名（可以与原来相同；改键名相当于重命名）。
+        display_name: 新的显示名；留空时使用新键名。
+        birthday: 新的生日，格式 "MM-DD"。
+
+    返回:
+        (键名, 显示名, 生日) 三元组。
+
+    异常:
+        ValueError: 原角色不存在、新键名为空或与其它角色冲突。
+    """
+    original_key = (original_key or "").strip()
+    new_key = (new_key or "").strip()
+    if not original_key or original_key not in read_all_characters_birthday():
+        raise ValueError(f"character not found: {original_key}")
+    if not new_key:
+        raise ValueError("character name is empty")
+    display_name = (display_name or "").strip() or new_key
+    birthday = (birthday or "").strip()
+
+    birthdays = read_all_characters_birthday()
+    names = read_all_characters_names()
+    if new_key != original_key and new_key in birthdays:
+        raise ValueError(f"character already exists: {new_key}")
+
+    # 保持原有顺序：把原键名就地替换成新键名
+    birthdays = {(new_key if k == original_key else k): v for k, v in birthdays.items()}
+    names = {(new_key if k == original_key else k): v for k, v in names.items()}
+    birthdays[new_key] = birthday
+    names[new_key] = display_name
+    _write_json("characters_birthday_data.json", birthdays)
+    _write_json("characters_name.json", names)
+    return new_key, display_name, birthday
+
+
 def remove_character(character_name):
     """删除一个角色：同时从两个 JSON 中移除。
 

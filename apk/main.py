@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import calendar
 import json
 import re
 import zlib
@@ -122,19 +123,6 @@ def _clock_dev_reset():
     global _DEV_OFFSET
     if _DEV_OFFSET is not None:
         _DEV_OFFSET = timedelta(0)
-
-
-def _parse_dev_time(text):
-    """解析测试时间输入：YYYY-MM-DD [HH:MM[:SS]]（也接受 T 或 / 分隔）。"""
-    text = (text or "").strip().replace("T", " ").replace("/", "-")
-    if not text:
-        return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(text, fmt)
-        except ValueError:
-            continue
-    return None
 
 
 def _normalize_birthday(text):
@@ -607,14 +595,11 @@ def main(page: ft.Page):
         settings_button.content.value = t("settings")
         # 开发者模式控制条上的文案
         dev_title.value = t("dev_title")
-        dev_input.label = t("dev_input_label")
-        dev_apply_btn.content.value = t("dev_apply")
         dev_reset_btn.content.value = t("dev_reset_now")
         dev_minus_day_btn.content.value = t("dev_minus_day")
         dev_plus_day_btn.content.value = t("dev_plus_day")
         dev_minus_hour_btn.content.value = t("dev_minus_hour")
         dev_plus_hour_btn.content.value = t("dev_plus_hour")
-        dev_error.value = ""
         _refresh_badges()
         _refresh_detail()
 
@@ -1421,7 +1406,7 @@ def main(page: ft.Page):
             await asyncio.sleep(1)
 
     # ---------- 开发者模式：测试时间切换 ----------
-    def _apply_dev_time_change():
+    def _apply_dev_time_change(rebuild_wheels=True):
         # 开发者模式开关 / 测试时间变化后：重算“今天”，重排卡片并刷新详情与时钟
         new_today = _clock_today()
         state["today"] = new_today
@@ -1430,7 +1415,7 @@ def main(page: ft.Page):
         _apply_lang()
         if state["selected"] is not None:
             _select(state["selected"])
-        _refresh_dev_bar()
+        _refresh_dev_bar(rebuild_wheels)
         _maybe_notify()
         page.update()
 
@@ -1452,30 +1437,49 @@ def main(page: ft.Page):
 
     def _on_dev_reset(e=None):
         _clock_dev_reset()
-        dev_error.value = ""
         _apply_dev_time_change()
 
-    def _on_dev_apply(e=None):
-        target = _parse_dev_time(dev_input.value)
-        if target is None:
-            dev_error.value = t("dev_invalid")
-            page.update()
+    def _on_dev_wheel_change(unit, raw_index):
+        # 用户滑动某个滚轮：以「滚轮当前显示的时间」为基准，替换对应分量后立即生效。
+        # 不重建滚轮控件（避免打断滑动惯性）；只有日期被收敛到月末时才重建以校正显示。
+        try:
+            index = int(raw_index)
+        except (TypeError, ValueError):
             return
-        dev_error.value = ""
+        values = dev_wheel_values[unit]
+        if not (0 <= index < len(values)):
+            return
+        base = dict(dev_wheel_state)
+        parts = {
+            "year": base["year"], "month": base["month"], "day": base["day"],
+            "hour": base["hour"], "minute": base["minute"], "second": base["second"],
+        }
+        parts[unit] = values[index]
+        max_day = calendar.monthrange(parts["year"], parts["month"])[1]
+        clamped = parts["day"] > max_day
+        parts["day"] = min(parts["day"], max_day)
+        try:
+            target = datetime(parts["year"], parts["month"], parts["day"],
+                              parts["hour"], parts["minute"], parts["second"])
+        except ValueError:
+            return
+        dev_wheel_state.update(parts)
         _clock_dev_set(target)
-        _apply_dev_time_change()
+        _apply_dev_time_change(rebuild_wheels=clamped)
 
-    def _refresh_dev_bar():
-        # 开发者模式开启时显示主页面底部控制条，并把输入框同步为当前测试时间
+    def _refresh_dev_bar(rebuild_wheels=True):
+        # 开发者模式开启时显示主页面底部控制条，并刷新测试时间显示
         enabled = _clock_dev_enabled()
         dev_bar.visible = enabled
-        if enabled:
-            now = _clock_now()
-            text = (f"{now.year:04d}-{now.month:02d}-{now.day:02d} "
-                    f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}")
-            dev_time_text.value = text
-            dev_input.value = text
-            dev_error.value = ""
+        if not enabled:
+            return
+        now = _clock_now()
+        dev_time_text.value = (
+            f"{now.year:04d}-{now.month:02d}-{now.day:02d} "
+            f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}"
+        )
+        if rebuild_wheels:
+            _rebuild_dev_wheels(now)
 
     # ---------- 组装界面 ----------
     page.bgcolor = BG
@@ -1549,31 +1553,91 @@ def main(page: ft.Page):
     dev_plus_day_btn = _dev_button(lambda e: _on_dev_shift(days=1))
     dev_minus_hour_btn = _dev_button(lambda e: _on_dev_shift(hours=-1))
     dev_plus_hour_btn = _dev_button(lambda e: _on_dev_shift(hours=1))
-    dev_input = ft.TextField(
-        label="", text_size=FONT_META, color=TEXT,
-        border_color=CARD_BORDER, filled=True, fill_color=CARD_BG,
-        dense=True, on_submit=lambda e: _on_dev_apply(),
-    )
-    dev_apply_btn = _dev_button(lambda e: _on_dev_apply())
     dev_reset_btn = _dev_button(_on_dev_reset)
-    dev_error = ft.Text("", size=FONT_META, color=ERROR)
+
+    # 滚轮：年 / 月 / 日    时 : 分 : 秒（每列一个 CupertinoPicker）
+    _dev_year = _clock_now().year
+    dev_wheel_values = {
+        "year": list(range(_dev_year - 5, _dev_year + 11)),
+        "month": list(range(1, 13)),
+        "day": list(range(1, 32)),
+        "hour": list(range(24)),
+        "minute": list(range(60)),
+        "second": list(range(60)),
+    }
+    dev_wheel_state = {}   # 滚轮当前显示的时间各分量
+
+    def _dev_wheel_sep(text):
+        return ft.Text(text, size=FONT_SUB, color=SUBTEXT)
+
+    dev_wheel_row = ft.Row(
+        controls=[],
+        alignment=ft.MainAxisAlignment.CENTER,
+        spacing=0,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+
+    def _make_dev_wheel(unit, width, selected):
+        return ft.CupertinoPicker(
+            controls=[
+                ft.Text(str(v), size=FONT_SUB, color=TEXT,
+                        text_align=ft.TextAlign.CENTER)
+                for v in dev_wheel_values[unit]
+            ],
+            selected_index=selected,
+            item_extent=28,
+            height=100,
+            width=width,
+            looping=False,
+            use_magnifier=True,
+            magnification=1.08,
+            bgcolor=CARD_BG,
+            on_change=lambda e, u=unit: _on_dev_wheel_change(u, e.data),
+        )
+
+    def _rebuild_dev_wheels(now):
+        # Flet 的 CupertinoPicker 只在创建时采用 selected_index：外部时间变化后
+        # 用新的 selected_index 重建六列滚轮，让滚轮真正滚到对应位置。
+        dev_wheel_state.update({
+            "year": now.year, "month": now.month, "day": now.day,
+            "hour": now.hour, "minute": now.minute, "second": now.second,
+        })
+        idx = {
+            "year": dev_wheel_values["year"].index(now.year),
+            "month": now.month - 1,
+            "day": now.day - 1,
+            "hour": now.hour,
+            "minute": now.minute,
+            "second": now.second,
+        }
+        dev_wheel_row.controls = [
+            _make_dev_wheel("year", 62, idx["year"]),
+            _dev_wheel_sep("/"),
+            _make_dev_wheel("month", 42, idx["month"]),
+            _dev_wheel_sep("/"),
+            _make_dev_wheel("day", 42, idx["day"]),
+            ft.Container(width=8),
+            _make_dev_wheel("hour", 42, idx["hour"]),
+            _dev_wheel_sep(":"),
+            _make_dev_wheel("minute", 42, idx["minute"]),
+            _dev_wheel_sep(":"),
+            _make_dev_wheel("second", 42, idx["second"]),
+        ]
+
+    _rebuild_dev_wheels(_clock_now())
+
     dev_bar = ft.Container(
         content=ft.Column(
             [
                 dev_title,
                 dev_time_text,
+                dev_wheel_row,
                 ft.Row(
                     [dev_minus_day_btn, dev_plus_day_btn,
-                     dev_minus_hour_btn, dev_plus_hour_btn],
+                     dev_minus_hour_btn, dev_plus_hour_btn,
+                     dev_reset_btn],
                     alignment=ft.MainAxisAlignment.SPACE_EVENLY,
                 ),
-                dev_input,
-                ft.Row(
-                    [dev_apply_btn, dev_reset_btn],
-                    spacing=16,
-                    alignment=ft.MainAxisAlignment.END,
-                ),
-                dev_error,
             ],
             spacing=2,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,

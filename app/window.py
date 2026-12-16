@@ -1,4 +1,5 @@
 import os
+import calendar
 import re
 import tkinter as tk
 import tkinter.ttk as ttk
@@ -7,6 +8,7 @@ from datetime import date, datetime
 from tkinter import messagebox
 
 from . import appInfo, clock, fileOperations, paths, remainDays, theme
+from .wheelPicker import WheelColumn
 from .translator import Translator
 
 # 让 Windows 高分屏显示更清晰
@@ -238,8 +240,6 @@ def build_window():
         settings_button.config(text=t("settings"))
         # 开发者模式控制条上的文案
         dev_title_label.config(text=t("dev_title"))
-        dev_apply_button.config(text=t("dev_apply"))
-        dev_reset_button.config(text=t("dev_reset_now"))
         for key, button in dev_shift_buttons.items():
             button.config(text=t(key))
         _refresh_badges()
@@ -920,8 +920,51 @@ def build_window():
                               font=theme.FONT_META, anchor="w")
     dev_time_label.pack(fill="x", padx=10)
 
+    # 滚轮：年 / 月 / 日    时 : 分 : 秒
+    _dev_year = clock.now().year
+    dev_year_values = list(range(_dev_year - 5, _dev_year + 11))
+    dev_wheel_values = {
+        "year": dev_year_values,
+        "month": list(range(1, 13)),
+        "day": list(range(1, 32)),
+        "hour": list(range(24)),
+        "minute": list(range(60)),
+        "second": list(range(60)),
+    }
+    dev_wheels = {}
+
+    dev_wheel_row = tk.Frame(dev_frame, bg=theme.CARD_BG)
+    dev_wheel_row.pack(fill="x", padx=6, pady=(4, 0))
+
+    def _dev_wheel(unit, width):
+        wheel = WheelColumn(dev_wheel_row, dev_wheel_values[unit],
+                            width=width, height=72,
+                            bg=theme.CARD_BG, accent=theme.ACCENT,
+                            dim=theme.SUBTEXT, font=theme.FONT_META,
+                            bold_font=theme.FONT_DAYS,
+                            on_change=lambda idx, u=unit: _dev_wheel_changed(u, idx))
+        dev_wheels[unit] = wheel
+        wheel.pack(side="left")
+        return wheel
+
+    def _dev_sep(text):
+        tk.Label(dev_wheel_row, text=text, bg=theme.CARD_BG, fg=theme.SUBTEXT,
+                 font=theme.FONT_META, width=1).pack(side="left")
+
+    _dev_wheel("year", 56)
+    _dev_sep("/")
+    _dev_wheel("month", 34)
+    _dev_sep("/")
+    _dev_wheel("day", 34)
+    tk.Frame(dev_wheel_row, bg=theme.CARD_BG, width=12, height=1).pack(side="left")
+    _dev_wheel("hour", 34)
+    _dev_sep(":")
+    _dev_wheel("minute", 34)
+    _dev_sep(":")
+    _dev_wheel("second", 34)
+
     dev_shift_row = tk.Frame(dev_frame, bg=theme.CARD_BG)
-    dev_shift_row.pack(fill="x", padx=8, pady=(4, 0))
+    dev_shift_row.pack(fill="x", padx=8, pady=(4, 6))
     dev_shift_buttons = {}
 
     def _dev_small_button(text_key, command):
@@ -937,18 +980,15 @@ def build_window():
         clock.shift(days=days, hours=hours)
         _dev_time_changed()
 
+    def _dev_reset():
+        clock.reset_to_real()
+        _dev_time_changed()
+
     _dev_small_button("dev_minus_day", lambda: _dev_shift_click(days=-1))
     _dev_small_button("dev_plus_day", lambda: _dev_shift_click(days=1))
     _dev_small_button("dev_minus_hour", lambda: _dev_shift_click(hours=-1))
     _dev_small_button("dev_plus_hour", lambda: _dev_shift_click(hours=1))
-
-    dev_input_row = tk.Frame(dev_frame, bg=theme.CARD_BG)
-    dev_input_row.pack(fill="x", padx=10, pady=(6, 0))
-    dev_entry = tk.Entry(dev_input_row, font=theme.FONT_META, bg=theme.BG, fg=theme.TEXT,
-                         insertbackground=theme.TEXT, relief="flat", highlightthickness=1,
-                         highlightbackground=theme.CARD_BORDER,
-                         highlightcolor=theme.ACCENT)
-    dev_entry.pack(side="left", fill="x", expand=True, ipady=3)
+    _dev_small_button("dev_reset_now", _dev_reset)
 
     def _dev_time_changed():
         # 开发者模式开关或测试时间变化后：重算“今天”，重排卡片并刷新整个界面
@@ -961,48 +1001,49 @@ def build_window():
             _select(selected["en"])
         _refresh_dev_bar()
 
-    def _dev_apply():
-        target = clock.parse(dev_entry.get())
-        if target is None:
-            dev_error.config(text=t("dev_invalid"))
+    def _dev_sync_wheels(now=None):
+        # 把滚轮位置同步到当前测试时间（静默设置，不反向触发 on_change）
+        now = now or clock.now()
+        for unit, value in (("year", now.year), ("month", now.month), ("day", now.day),
+                            ("hour", now.hour), ("minute", now.minute),
+                            ("second", now.second)):
+            try:
+                index = dev_wheel_values[unit].index(value)
+            except ValueError:
+                continue
+            dev_wheels[unit].set_index(index, notify=False)
+
+    def _dev_wheel_changed(unit, index):
+        # 用户滑动滚轮：把当前测试时间的对应分量换成滚轮选中的值后立即生效
+        values = dev_wheel_values[unit]
+        if not (0 <= index < len(values)):
             return
-        dev_error.config(text="")
+        now = clock.now()
+        parts = {
+            "year": now.year, "month": now.month, "day": now.day,
+            "hour": now.hour, "minute": now.minute, "second": now.second,
+        }
+        parts[unit] = values[index]
+        max_day = calendar.monthrange(parts["year"], parts["month"])[1]
+        parts["day"] = min(parts["day"], max_day)
+        try:
+            target = datetime(parts["year"], parts["month"], parts["day"],
+                              parts["hour"], parts["minute"], parts["second"])
+        except ValueError:
+            return
         clock.set_now(target)
         _dev_time_changed()
 
-    def _dev_reset():
-        clock.reset_to_real()
-        dev_error.config(text="")
-        _dev_time_changed()
-
-    dev_apply_button = tk.Button(dev_input_row, command=_dev_apply, bg=theme.BG,
-                                 fg=theme.ACCENT, activebackground=theme.CARD_BORDER,
-                                 activeforeground=theme.TEXT, relief="flat", bd=0,
-                                 font=theme.FONT_META, cursor="hand2", padx=6, pady=3)
-    dev_apply_button.pack(side="left", padx=(6, 0))
-    dev_reset_button = tk.Button(dev_input_row, command=_dev_reset, bg=theme.BG,
-                                 fg=theme.ACCENT, activebackground=theme.CARD_BORDER,
-                                 activeforeground=theme.TEXT, relief="flat", bd=0,
-                                 font=theme.FONT_META, cursor="hand2", padx=6, pady=3)
-    dev_reset_button.pack(side="left", padx=(4, 0))
-
-    dev_error = tk.Label(dev_frame, text="", bg=theme.CARD_BG, fg=theme.ERROR,
-                         font=theme.FONT_META, anchor="w")
-    dev_error.pack(fill="x", padx=10, pady=(2, 4))
-
-    dev_entry.bind("<Return>", lambda event: _dev_apply())
-
     def _refresh_dev_bar():
-        # 按开发者模式开关显示 / 隐藏底部控制条，并同步输入框为当前测试时间
+        # 按开发者模式开关显示 / 隐藏底部控制条，并把滚轮同步到当前测试时间
         if clock.is_dev_mode():
-            dev_time_label.config(text=clock.format_now())
-            dev_entry.delete(0, "end")
-            dev_entry.insert(0, clock.format_now())
+            now = clock.now()
+            dev_time_label.config(text=clock.format_now(now))
+            _dev_sync_wheels(now)
             dev_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 10),
                            before=footer)
         else:
             dev_frame.pack_forget()
-            dev_error.config(text="")
 
     """# ===== 以下为测试代码：每次点击模拟日期 +1 天，可整体删除 =====
     import datetime as _dt

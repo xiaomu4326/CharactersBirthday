@@ -90,8 +90,30 @@ def _normalize_birthday(text):
 
 
 def _storage(page):
-    """取客户端的键值存储：Flet 1.0 起 client_storage 更名为 shared_preferences。"""
-    return getattr(page, "shared_preferences", None) or getattr(page, "client_storage", None)
+    """取客户端的持久化键值存储。
+
+    旧版 Flet：page.shared_preferences（1.0 起更名）/ page.client_storage。
+    Flet 1.0.5+：上面两个属性已不存在，存储改为 SharedPreferences 服务——
+    在页面上下文里构造 ft.SharedPreferences() 时会自动注册到当前 page，
+    之后用 await prefs.get/set 读写。这里按页面缓存同一个实例复用。
+    """
+    legacy = getattr(page, "shared_preferences", None) or getattr(page, "client_storage", None)
+    if legacy is not None:
+        return legacy
+    prefs_cls = getattr(ft, "SharedPreferences", None)
+    if prefs_cls is None:
+        return None
+    prefs = getattr(page, "_birthday_storage", None)
+    if prefs is None:
+        try:
+            prefs = prefs_cls()
+        except Exception:
+            return None
+        try:
+            page._birthday_storage = prefs
+        except Exception:
+            pass
+    return prefs
 
 
 # 每个月最多允许的"日期"（2 月留到 29 日，闰年由 _make_date 处理）

@@ -6,7 +6,7 @@ import webbrowser
 from datetime import date, datetime
 from tkinter import messagebox
 
-from . import appInfo, fileOperations, paths, remainDays, theme
+from . import appInfo, clock, fileOperations, paths, remainDays, theme
 from .translator import Translator
 
 # 让 Windows 高分屏显示更清晰
@@ -77,6 +77,8 @@ def _bind_click(widget, callback):
 
 
 def build_window():
+    # 每次启动都从真实时间开始（开发者模式 / 测试时间只保留在本次运行中）
+    clock.disable_dev_mode()
     translator = Translator()
     t = translator.translate
 
@@ -129,7 +131,7 @@ def build_window():
     card_badges = []
 
     # 今天日期：用于判断“今天生日”以及生成日期文案
-    today = date.today()
+    today = clock.today()
     today_key = f"{today.month:02d}-{today.day:02d}"
 
     def _days_text(days):
@@ -201,18 +203,20 @@ def build_window():
             )
 
     def _refresh_clock():
-        # 顶部显示当前日期与时间，精确到秒
-        now = datetime.now()
+        # 顶部显示应用当前日期与时间，精确到秒（开发者模式下显示测试时间）
+        now = clock.now()
         subtitle.config(text=t("date_format",
                                year=now.year, month=now.month, day=now.day,
                                hour=now.hour, minute=now.minute, second=now.second))
+        if clock.is_dev_mode():
+            dev_time_label.config(text=clock.format_now(now))
 
     def _tick():
         # 每秒刷新一次倒计时与时钟；跨天时重新排序卡片并刷新日期相关文案
         nonlocal today, today_key
         _refresh_detail()
         _refresh_clock()
-        new_today = date.today()
+        new_today = clock.today()
         if new_today != today:
             today = new_today
             today_key = f"{today.month:02d}-{today.day:02d}"
@@ -232,6 +236,12 @@ def build_window():
         section.config(text=t("preview_title", top=top_count))
         footer.config(text=t("total_count", n=len(all_characters), top=top_count))
         settings_button.config(text=t("settings"))
+        # 开发者模式控制条上的文案
+        dev_title_label.config(text=t("dev_title"))
+        dev_apply_button.config(text=t("dev_apply"))
+        dev_reset_button.config(text=t("dev_reset_now"))
+        for key, button in dev_shift_buttons.items():
+            button.config(text=t(key))
         _refresh_badges()
         _refresh_detail()
 
@@ -351,6 +361,7 @@ def build_window():
             heading.config(text=t("settings"))
             _menu_button(t("character_settings"), _render_character_settings)
             _menu_button(t("language_settings"), _render_language)
+            _menu_button(t("developer_mode"), _render_developer)
             _menu_button(t("about"), _render_about)
             _plain_button(_button_row(), t("btn_close"), dialog.destroy).pack(side="right")
             _center()
@@ -383,6 +394,44 @@ def build_window():
         def _choose_lang(code):
             _set_lang(code)
             _render_language()
+
+        # ---------- 开发者模式 ----------
+        def _render_developer():
+            view["name"] = "developer"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('developer_mode')}")
+            heading.config(text=f"{t('settings')} · {t('developer_mode')}")
+
+            tk.Label(content, text=t("dev_intro"), bg=theme.BG, fg=theme.TEXT,
+                     font=theme.FONT_SUB, anchor="w", justify="left",
+                     wraplength=250).pack(fill="x")
+
+            enabled = clock.is_dev_mode()
+            tk.Label(content,
+                     text=t("dev_status_on") if enabled else t("dev_status_off"),
+                     bg=theme.BG, fg=(theme.ACCENT if enabled else theme.SUBTEXT),
+                     font=theme.FONT_SUB, anchor="w", justify="left",
+                     wraplength=250).pack(fill="x", pady=(10, 0))
+            if enabled:
+                tk.Label(content,
+                         text=f"{t('dev_current_label')}  {clock.format_now()}",
+                         bg=theme.BG, fg=theme.SUBTEXT,
+                         font=theme.FONT_META, anchor="w").pack(fill="x", pady=(4, 0))
+
+            def _toggle_dev():
+                # 切换开发者模式；测试时间只在本次运行内有效
+                if clock.is_dev_mode():
+                    clock.disable_dev_mode()
+                else:
+                    clock.enable_dev_mode()
+                _dev_time_changed()
+                _render_developer()
+
+            row = _button_row()
+            _primary_button(row, t("dev_disable") if enabled else t("dev_enable"),
+                            _toggle_dev).pack(side="right")
+            _plain_button(row, t("btn_back"), _render_menu).pack(side="right", padx=(0, 8))
+            _center()
 
         # ---------- 添加子页 ----------
         def _render_add():
@@ -742,7 +791,9 @@ def build_window():
     scroll_frame = tk.Frame(root, bg=theme.BG)
     scroll_frame.pack(fill="both", expand=True)
 
-    canvas = tk.Canvas(scroll_frame, bg=theme.BG, highlightthickness=0, bd=0)
+    # height 给一个较小的请求值：窗口整体只有 640 高，卡片区靠 expand 占满剩余空间；
+    # 这样开启开发者模式后在底部加控制条时，卡片区自动让出高度而不会把控制条挤出窗口。
+    canvas = tk.Canvas(scroll_frame, bg=theme.BG, highlightthickness=0, bd=0, height=80)
     scrollbar = tk.Scrollbar(scroll_frame, orient="vertical", command=canvas.yview)
     canvas.configure(yscrollcommand=scrollbar.set)
 
@@ -857,6 +908,101 @@ def build_window():
     # ---------- 底部说明 ----------
     footer = tk.Label(root, bg=theme.BG, fg=theme.SUBTEXT, font=theme.FONT_META)
     footer.pack(pady=(6, 14))
+
+    # ---------- 开发者模式：主页面下方的「测试时间」控制条（默认隐藏） ----------
+    dev_frame = tk.Frame(root, bg=theme.CARD_BG,
+                         highlightbackground=theme.CARD_BORDER, highlightthickness=1)
+
+    dev_title_label = tk.Label(dev_frame, bg=theme.CARD_BG, fg=theme.SUBTEXT,
+                               font=theme.FONT_META, anchor="w")
+    dev_title_label.pack(fill="x", padx=10, pady=(8, 0))
+    dev_time_label = tk.Label(dev_frame, bg=theme.CARD_BG, fg=theme.ACCENT,
+                              font=theme.FONT_META, anchor="w")
+    dev_time_label.pack(fill="x", padx=10)
+
+    dev_shift_row = tk.Frame(dev_frame, bg=theme.CARD_BG)
+    dev_shift_row.pack(fill="x", padx=8, pady=(4, 0))
+    dev_shift_buttons = {}
+
+    def _dev_small_button(text_key, command):
+        button = tk.Button(dev_shift_row, command=command, bg=theme.BG, fg=theme.ACCENT,
+                           activebackground=theme.CARD_BORDER, activeforeground=theme.TEXT,
+                           relief="flat", bd=0, font=theme.FONT_META, cursor="hand2",
+                           padx=6, pady=3)
+        button.pack(side="left", expand=True)
+        dev_shift_buttons[text_key] = button
+        return button
+
+    def _dev_shift_click(days=0, hours=0):
+        clock.shift(days=days, hours=hours)
+        _dev_time_changed()
+
+    _dev_small_button("dev_minus_day", lambda: _dev_shift_click(days=-1))
+    _dev_small_button("dev_plus_day", lambda: _dev_shift_click(days=1))
+    _dev_small_button("dev_minus_hour", lambda: _dev_shift_click(hours=-1))
+    _dev_small_button("dev_plus_hour", lambda: _dev_shift_click(hours=1))
+
+    dev_input_row = tk.Frame(dev_frame, bg=theme.CARD_BG)
+    dev_input_row.pack(fill="x", padx=10, pady=(6, 0))
+    dev_entry = tk.Entry(dev_input_row, font=theme.FONT_META, bg=theme.BG, fg=theme.TEXT,
+                         insertbackground=theme.TEXT, relief="flat", highlightthickness=1,
+                         highlightbackground=theme.CARD_BORDER,
+                         highlightcolor=theme.ACCENT)
+    dev_entry.pack(side="left", fill="x", expand=True, ipady=3)
+
+    def _dev_time_changed():
+        # 开发者模式开关或测试时间变化后：重算“今天”，重排卡片并刷新整个界面
+        nonlocal today, today_key
+        today = clock.today()
+        today_key = f"{today.month:02d}-{today.day:02d}"
+        _build_cards()
+        _apply_lang()
+        if selected["en"] is not None:
+            _select(selected["en"])
+        _refresh_dev_bar()
+
+    def _dev_apply():
+        target = clock.parse(dev_entry.get())
+        if target is None:
+            dev_error.config(text=t("dev_invalid"))
+            return
+        dev_error.config(text="")
+        clock.set_now(target)
+        _dev_time_changed()
+
+    def _dev_reset():
+        clock.reset_to_real()
+        dev_error.config(text="")
+        _dev_time_changed()
+
+    dev_apply_button = tk.Button(dev_input_row, command=_dev_apply, bg=theme.BG,
+                                 fg=theme.ACCENT, activebackground=theme.CARD_BORDER,
+                                 activeforeground=theme.TEXT, relief="flat", bd=0,
+                                 font=theme.FONT_META, cursor="hand2", padx=6, pady=3)
+    dev_apply_button.pack(side="left", padx=(6, 0))
+    dev_reset_button = tk.Button(dev_input_row, command=_dev_reset, bg=theme.BG,
+                                 fg=theme.ACCENT, activebackground=theme.CARD_BORDER,
+                                 activeforeground=theme.TEXT, relief="flat", bd=0,
+                                 font=theme.FONT_META, cursor="hand2", padx=6, pady=3)
+    dev_reset_button.pack(side="left", padx=(4, 0))
+
+    dev_error = tk.Label(dev_frame, text="", bg=theme.CARD_BG, fg=theme.ERROR,
+                         font=theme.FONT_META, anchor="w")
+    dev_error.pack(fill="x", padx=10, pady=(2, 4))
+
+    dev_entry.bind("<Return>", lambda event: _dev_apply())
+
+    def _refresh_dev_bar():
+        # 按开发者模式开关显示 / 隐藏底部控制条，并同步输入框为当前测试时间
+        if clock.is_dev_mode():
+            dev_time_label.config(text=clock.format_now())
+            dev_entry.delete(0, "end")
+            dev_entry.insert(0, clock.format_now())
+            dev_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 10),
+                           before=footer)
+        else:
+            dev_frame.pack_forget()
+            dev_error.config(text="")
 
     """# ===== 以下为测试代码：每次点击模拟日期 +1 天，可整体删除 =====
     import datetime as _dt

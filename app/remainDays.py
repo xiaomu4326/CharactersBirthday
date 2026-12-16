@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from . import fileOperations
+from . import clock, fileOperations
 
 # 每个月最多允许的"日期"（2 月留到 29 日，闰年由 _make_date 处理）
 _MAX_DAY = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30,
@@ -59,8 +59,8 @@ def get_selected_characters_remaining_days(character_name):
         return None
     month, day = parsed
 
-    # 今天的日期
-    today = date.today()
+    # 今天的日期（走应用时钟：开发者模式开启时可被测试时间覆盖）
+    today = clock.today()
 
     # 设定上不存在的日期（8 月 32 日）：按"9 月 1 日 00:00"那一刻计算，
     # 但那一刻一到就翻到明年，所以永远到不了 0 天。
@@ -116,7 +116,7 @@ def get_selected_character_next_birthday(character_name):
         return None
     month, day = parsed
 
-    now = datetime.now()
+    now = clock.now()
 
     # 设定上不存在的日期：目标就是"下个月 1 日 00:00"，到点即翻到明年
     if _is_virtual_date(month, day):
@@ -149,7 +149,7 @@ def get_selected_character_countdown(character_name):
     if next_birthday is None:
         return None
 
-    total_seconds = int((next_birthday - datetime.now()).total_seconds())
+    total_seconds = int((next_birthday - clock.now()).total_seconds())
     days, remainder = divmod(total_seconds, 86400)
     hours, remainder = divmod(remainder, 3600)
     minutes, seconds = divmod(remainder, 60)

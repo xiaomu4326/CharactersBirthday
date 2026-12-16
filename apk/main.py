@@ -11,7 +11,7 @@ import asyncio
 import json
 import re
 import zlib
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import flet as ft
 
@@ -72,6 +72,69 @@ NOTIFY_MINUTE = 0
 REMINDER_OCCURRENCES = 2  # 每个角色往后排几次生日（排得多，长期不打开 App 也还能响）
 REMINDER_ID_BASE = 1000   # 定时通知 id 起点，避开即时通知用的 id=1
 REMINDER_CHANNEL_ID = "birthday_reminders"
+
+
+# ---------- 应用内时钟：开发者模式可切换测试时间（只影响本进程，重启即恢复真实时间） ----------
+_DEV_OFFSET = None   # None=未开启开发者模式；timedelta=相对真实时间的偏移
+
+
+def _clock_now():
+    """应用内当前时间：开发者模式开启时 = 真实时间 + 测试偏移（仍会自然走秒）。"""
+    if _DEV_OFFSET is None:
+        return datetime.now()
+    return datetime.now() + _DEV_OFFSET
+
+
+def _clock_today():
+    return _clock_now().date()
+
+
+def _clock_dev_enabled():
+    return _DEV_OFFSET is not None
+
+
+def _clock_dev_enable():
+    global _DEV_OFFSET
+    if _DEV_OFFSET is None:
+        _DEV_OFFSET = timedelta(0)
+
+
+def _clock_dev_disable():
+    global _DEV_OFFSET
+    _DEV_OFFSET = None
+
+
+def _clock_dev_set(target):
+    """把测试时间设为指定 datetime；之后仍随着真实时间自然流逝。"""
+    global _DEV_OFFSET
+    _DEV_OFFSET = target - datetime.now()
+
+
+def _clock_dev_shift(days=0, hours=0, minutes=0, seconds=0):
+    global _DEV_OFFSET
+    if _DEV_OFFSET is None:
+        _DEV_OFFSET = timedelta(0)
+    _DEV_OFFSET += timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds)
+
+
+def _clock_dev_reset():
+    """保持开发者模式开启，但把偏移归零（回到真实当前时间）。"""
+    global _DEV_OFFSET
+    if _DEV_OFFSET is not None:
+        _DEV_OFFSET = timedelta(0)
+
+
+def _parse_dev_time(text):
+    """解析测试时间输入：YYYY-MM-DD [HH:MM[:SS]]（也接受 T 或 / 分隔）。"""
+    text = (text or "").strip().replace("T", " ").replace("/", "-")
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
 
 
 def _normalize_birthday(text):
@@ -180,7 +243,7 @@ def _remaining_days(name, today=None):
     if parsed is None:
         return None
     month, day = parsed
-    today = today or date.today()
+    today = today or _clock_today()
 
     # 设定上不存在的日期：按"下个月 1 日"计算，到点即翻到明年，永远到不了 0
     if _is_virtual_date(month, day):
@@ -208,7 +271,7 @@ def _next_birthday(name):
     if parsed is None:
         return None
     month, day = parsed
-    now = datetime.now()
+    now = _clock_now()
 
     if _is_virtual_date(month, day):
         target = _virtual_moment(now.year, month)
@@ -231,7 +294,7 @@ def _countdown(name):
     nxt = _next_birthday(name)
     if nxt is None:
         return None
-    total = int((nxt - datetime.now()).total_seconds())
+    total = int((nxt - _clock_now()).total_seconds())
     days, rem = divmod(total, 86400)
     hours, rem = divmod(rem, 3600)
     minutes, seconds = divmod(rem, 60)
@@ -297,11 +360,13 @@ def _border(width, color):
 
 
 def main(page: ft.Page):
+    global _DEV_OFFSET
+    _DEV_OFFSET = None   # 每次启动应用：开发者测试时间从真实时间开始
     # 可变状态：语言、当前选中角色、今天日期、全部角色列表、Top 数量等
     state = {
         "lang": "zh",
         "selected": None,
-        "today": date.today(),
+        "today": _clock_today(),
         "today_key": "",
         "all": [],
         "top": [],
@@ -517,13 +582,18 @@ def main(page: ft.Page):
             cards_list.controls.append(card)
 
     def _refresh_clock():
-        # 顶部显示当前日期与时间，精确到秒
-        now = datetime.now()
+        # 顶部显示应用当前日期与时间，精确到秒（开发者模式下显示测试时间）
+        now = _clock_now()
         subtitle_text.value = t(
             "date_format",
             year=now.year, month=now.month, day=now.day,
             hour=now.hour, minute=now.minute, second=now.second,
         )
+        if _clock_dev_enabled():
+            dev_time_text.value = (
+                f"{now.year:04d}-{now.month:02d}-{now.day:02d} "
+                f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}"
+            )
 
     def _apply_lang():
         # 按当前语言刷新所有静态文案与徽章
@@ -535,6 +605,16 @@ def main(page: ft.Page):
         section.value = t("preview_title", top=state["top_count"])
         footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
         settings_button.content.value = t("settings")
+        # 开发者模式控制条上的文案
+        dev_title.value = t("dev_title")
+        dev_input.label = t("dev_input_label")
+        dev_apply_btn.content.value = t("dev_apply")
+        dev_reset_btn.content.value = t("dev_reset_now")
+        dev_minus_day_btn.content.value = t("dev_minus_day")
+        dev_plus_day_btn.content.value = t("dev_plus_day")
+        dev_minus_hour_btn.content.value = t("dev_minus_hour")
+        dev_plus_hour_btn.content.value = t("dev_plus_hour")
+        dev_error.value = ""
         _refresh_badges()
         _refresh_detail()
 
@@ -645,6 +725,10 @@ def main(page: ft.Page):
                         lambda e: _open_settings("language"),
                     ),
                     _settings_entry(
+                        t("developer_mode"), TEXT,
+                        lambda e: _open_settings("developer"),
+                    ),
+                    _settings_entry(
                         t("about"), TEXT,
                         lambda e: _open_settings("about"),
                     ),
@@ -698,6 +782,32 @@ def main(page: ft.Page):
                 f"{t('settings')} · {t('language_settings')}",
                 entries,
                 "/settings/language",
+            )
+
+        if view == "developer":
+            enabled = _clock_dev_enabled()
+            controls = [
+                ft.Text(t("dev_intro"), size=FONT_SUB, color=TEXT),
+                ft.Text(t("dev_status_on") if enabled else t("dev_status_off"),
+                        size=FONT_SUB, weight="bold",
+                        color=(ACCENT if enabled else SUBTEXT)),
+            ]
+            if enabled:
+                now = _clock_now()
+                controls.append(ft.Text(
+                    f"{t('dev_current_label')}  {now.year:04d}-{now.month:02d}-{now.day:02d} "
+                    f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}",
+                    size=FONT_META, color=SUBTEXT,
+                ))
+            controls.append(_settings_entry(
+                t("dev_disable") if enabled else t("dev_enable"),
+                ERROR if enabled else ACCENT,
+                lambda e: _on_dev_toggle(e),
+            ))
+            return _page(
+                f"{t('settings')} · {t('developer_mode')}",
+                controls,
+                "/settings/developer",
             )
 
         if view == "add":
@@ -1216,7 +1326,7 @@ def main(page: ft.Page):
         # 当天有角色生日时在应用内弹一次提示（同一天只弹一次）。
         # 通知栏那条由系统闹钟负责（见 _schedule_reminders），这里不再重复发系统通知，
         # 否则"闹钟已经响过 + 打开 App 又响一次"会变成两条。
-        now = date.today()
+        now = _clock_today()
         key = now.isoformat()
         if state["notified_date"] == key:
             return
@@ -1292,7 +1402,7 @@ def main(page: ft.Page):
         while True:
             _refresh_detail()
             _refresh_clock()
-            new_today = date.today()
+            new_today = _clock_today()
             if new_today != state["today"]:
                 state["today"] = new_today
                 state["today_key"] = (
@@ -1309,6 +1419,63 @@ def main(page: ft.Page):
                 dropdown.menu_height = height
             page.update()
             await asyncio.sleep(1)
+
+    # ---------- 开发者模式：测试时间切换 ----------
+    def _apply_dev_time_change():
+        # 开发者模式开关 / 测试时间变化后：重算“今天”，重排卡片并刷新详情与时钟
+        new_today = _clock_today()
+        state["today"] = new_today
+        state["today_key"] = f"{new_today.month:02d}-{new_today.day:02d}"
+        _build_cards()
+        _apply_lang()
+        if state["selected"] is not None:
+            _select(state["selected"])
+        _refresh_dev_bar()
+        _maybe_notify()
+        page.update()
+
+    def _on_dev_toggle(e=None):
+        # 设置 → 开发者模式：开启 / 关闭；随后用新状态重建当前设置页
+        if _clock_dev_enabled():
+            _clock_dev_disable()
+        else:
+            _clock_dev_enable()
+        _apply_dev_time_change()
+        if len(page.views) > 1:
+            page.views.pop()
+            page.views.append(_settings_view("developer"))
+        page.update()
+
+    def _on_dev_shift(days=0, hours=0):
+        _clock_dev_shift(days=days, hours=hours)
+        _apply_dev_time_change()
+
+    def _on_dev_reset(e=None):
+        _clock_dev_reset()
+        dev_error.value = ""
+        _apply_dev_time_change()
+
+    def _on_dev_apply(e=None):
+        target = _parse_dev_time(dev_input.value)
+        if target is None:
+            dev_error.value = t("dev_invalid")
+            page.update()
+            return
+        dev_error.value = ""
+        _clock_dev_set(target)
+        _apply_dev_time_change()
+
+    def _refresh_dev_bar():
+        # 开发者模式开启时显示主页面底部控制条，并把输入框同步为当前测试时间
+        enabled = _clock_dev_enabled()
+        dev_bar.visible = enabled
+        if enabled:
+            now = _clock_now()
+            text = (f"{now.year:04d}-{now.month:02d}-{now.day:02d} "
+                    f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}")
+            dev_time_text.value = text
+            dev_input.value = text
+            dev_error.value = ""
 
     # ---------- 组装界面 ----------
     page.bgcolor = BG
@@ -1368,10 +1535,62 @@ def main(page: ft.Page):
         margin=ft.Margin(0, 6, 0, 14),
     )
 
+    # ---------- 开发者模式：主页面底部测试时间控制条（仅开启时可见） ----------
+    def _dev_button(on_click):
+        return ft.TextButton(
+            content=ft.Text("", size=FONT_META, color=ACCENT),
+            style=ft.ButtonStyle(padding=ft.Padding(8, 4, 8, 4)),
+            on_click=on_click,
+        )
+
+    dev_title = ft.Text("", size=FONT_META, weight="bold", color=SUBTEXT)
+    dev_time_text = ft.Text("", size=FONT_META, color=ACCENT)
+    dev_minus_day_btn = _dev_button(lambda e: _on_dev_shift(days=-1))
+    dev_plus_day_btn = _dev_button(lambda e: _on_dev_shift(days=1))
+    dev_minus_hour_btn = _dev_button(lambda e: _on_dev_shift(hours=-1))
+    dev_plus_hour_btn = _dev_button(lambda e: _on_dev_shift(hours=1))
+    dev_input = ft.TextField(
+        label="", text_size=FONT_META, color=TEXT,
+        border_color=CARD_BORDER, filled=True, fill_color=CARD_BG,
+        dense=True, on_submit=lambda e: _on_dev_apply(),
+    )
+    dev_apply_btn = _dev_button(lambda e: _on_dev_apply())
+    dev_reset_btn = _dev_button(_on_dev_reset)
+    dev_error = ft.Text("", size=FONT_META, color=ERROR)
+    dev_bar = ft.Container(
+        content=ft.Column(
+            [
+                dev_title,
+                dev_time_text,
+                ft.Row(
+                    [dev_minus_day_btn, dev_plus_day_btn,
+                     dev_minus_hour_btn, dev_plus_hour_btn],
+                    alignment=ft.MainAxisAlignment.SPACE_EVENLY,
+                ),
+                dev_input,
+                ft.Row(
+                    [dev_apply_btn, dev_reset_btn],
+                    spacing=16,
+                    alignment=ft.MainAxisAlignment.END,
+                ),
+                dev_error,
+            ],
+            spacing=2,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        ),
+        bgcolor=CARD_BG,
+        border=_border(1, CARD_BORDER),
+        border_radius=8,
+        padding=ft.Padding(12, 8, 12, 8),
+        margin=ft.Margin(16, 0, 16, 10),
+        visible=False,
+    )
+
     page.add(
         ft.SafeArea(
             content=ft.Column(
-                [header, select_row, detail, section_row, cards_list, footer_row],
+                [header, select_row, detail, section_row, cards_list,
+                 footer_row, dev_bar],
                 spacing=0,
                 horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 expand=True,

@@ -36,6 +36,7 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `data/` while the APK stores it on the device |
 | Edit character info | Settings → Character settings → "Edit character": pick a character and change key / name / birthday (changing the key renames it); the desktop build rewrites `data/`, the APK keeps the edit in device storage |
 | Delete characters in-app | Settings → Character settings → "Delete character": pick a character and confirm; the desktop build removes it from `data/`, while the APK records a tombstone so it stays hidden after a restart |
+| Operation prompts | Finishing an add / edit / delete shows a dialog whether it succeeded or failed (native message box on desktop, in-app dialog on the APK) |
 
 The UI uses the soft Nord palette (defined in [app/theme.py](app/theme.py)) — clear contrast without being harsh:
 

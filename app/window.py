@@ -335,6 +335,14 @@ def build_window():
                       highlightbackground=theme.CARD_BORDER).pack(
                           fill="x", pady=(0, 8))
 
+        def _notify(success, message):
+            # 角色数据操作结束后的统一弹窗：无论成功还是失败都提示
+            title = t("op_success_title") if success else t("op_fail_title")
+            if success:
+                messagebox.showinfo(title, message, parent=dialog)
+            else:
+                messagebox.showerror(title, message, parent=dialog)
+
         # ---------- 设置菜单：角色设置 / 语言设置 / 关于 ----------
         def _render_menu():
             view["name"] = "menu"
@@ -389,7 +397,7 @@ def build_window():
             add_error = _error_label()
 
             def _commit_add():
-                # 校验 → 写盘 → 刷新主界面；成功后清空输入，留在本页继续添加
+                # 校验 → 写盘 → 刷新主界面；成功/失败都弹出提示
                 key = key_entry.get().strip()
                 name = name_entry.get().strip()
                 birthday = _normalize_birthday(birthday_entry.get())
@@ -397,19 +405,25 @@ def build_window():
                 if not key:
                     add_error.config(text=t("err_key_required"))
                     key_entry.focus_set()
+                    _notify(False, t("err_key_required"))
                     return
                 if birthday is None:
                     add_error.config(text=t("err_birthday_invalid"))
                     birthday_entry.focus_set()
+                    _notify(False, t("err_birthday_invalid"))
                     return
                 if fileOperations.character_exists(key):
-                    add_error.config(text=t("err_key_exists", key=key))
+                    msg = t("err_key_exists", key=key)
+                    add_error.config(text=msg)
                     key_entry.focus_set()
+                    _notify(False, msg)
                     return
                 try:
                     fileOperations.add_character(key, name, birthday)
                 except (OSError, ValueError) as exc:
-                    add_error.config(text=t("err_save_failed", error=exc))
+                    msg = t("err_save_failed", error=exc)
+                    add_error.config(text=msg)
+                    _notify(False, msg)
                     return
 
                 add_error.config(text="")
@@ -417,6 +431,7 @@ def build_window():
                     entry.delete(0, "end")
                 _reload_characters(key)
                 key_entry.focus_set()
+                _notify(True, t("add_success", name=name or key))
 
             for entry in (key_entry, name_entry, birthday_entry):
                 entry.bind("<Return>", lambda event: _commit_add())
@@ -483,6 +498,7 @@ def build_window():
                 original = target["key"]
                 if original is None or original not in all_characters:
                     edit_error.config(text=t("err_no_selection"))
+                    _notify(False, t("err_no_selection"))
                     return
                 key = key_entry.get().strip()
                 name = name_entry.get().strip()
@@ -490,24 +506,31 @@ def build_window():
                 if not key:
                     edit_error.config(text=t("err_key_required"))
                     key_entry.focus_set()
+                    _notify(False, t("err_key_required"))
                     return
                 if birthday is None:
                     edit_error.config(text=t("err_birthday_invalid"))
                     birthday_entry.focus_set()
+                    _notify(False, t("err_birthday_invalid"))
                     return
                 if key != original and fileOperations.character_exists(key):
-                    edit_error.config(text=t("err_key_exists", key=key))
+                    msg = t("err_key_exists", key=key)
+                    edit_error.config(text=msg)
                     key_entry.focus_set()
+                    _notify(False, msg)
                     return
                 try:
-                    new_key, _display, _birthday = fileOperations.update_character(
+                    new_key, display, _birthday = fileOperations.update_character(
                         original, key, name, birthday)
                 except (OSError, ValueError) as exc:
-                    edit_error.config(text=t("err_save_failed", error=exc))
+                    msg = t("err_save_failed", error=exc)
+                    edit_error.config(text=msg)
+                    _notify(False, msg)
                     return
                 _reload_characters(new_key)
                 _refresh_edit_picker(new_key)
                 _center()
+                _notify(True, t("edit_success", name=display))
 
             for entry in (key_entry, name_entry, birthday_entry):
                 entry.bind("<Return>", lambda event: _commit_edit())
@@ -548,23 +571,30 @@ def build_window():
                 index = delete_combo.current()
                 if index < 0 or index >= len(all_characters):
                     delete_error.config(text=t("err_no_selection"))
+                    _notify(False, t("err_no_selection"))
                     return
                 en = all_characters[index]
+                display_name = names.get(en, en)
                 if not messagebox.askyesno(t("delete_character"),
-                                           t("delete_confirm", name=names.get(en, en)),
+                                           t("delete_confirm", name=display_name),
                                            parent=dialog):
                     return
                 try:
                     removed = fileOperations.remove_character(en)
                 except OSError as exc:
-                    delete_error.config(text=t("err_delete_failed", error=exc))
+                    msg = t("err_delete_failed", error=exc)
+                    delete_error.config(text=msg)
+                    _notify(False, msg)
                     return
                 if not removed:
-                    delete_error.config(text=t("err_no_selection"))
+                    msg = t("err_no_selection")
+                    delete_error.config(text=msg)
+                    _notify(False, msg)
                     return
                 delete_error.config(text="")
                 _reload_characters()
                 _refresh_picker()
+                _notify(True, t("delete_success", name=display_name))
 
             _refresh_picker(selected["en"])
 

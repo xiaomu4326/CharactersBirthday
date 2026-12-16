@@ -840,6 +840,7 @@ def main(page: ft.Page):
                 if not en or en not in BIRTHDAYS:
                     delete_error.value = t("err_no_selection")
                     page.update()
+                    _show_result_dialog(False, t("err_no_selection"))
                     return
                 _confirm_delete(en, _refresh_delete_options)
 
@@ -888,25 +889,43 @@ def main(page: ft.Page):
         except Exception:
             pass
 
+    def _show_result_dialog(success, message):
+        # 角色数据操作结束后的统一弹窗：无论成功还是失败都提示
+        title = t("op_success_title") if success else t("op_fail_title")
+        page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                bgcolor=CARD_BG,
+                title=ft.Text(title, size=FONT_NAME, weight="bold",
+                              color=(TEXT if success else ERROR)),
+                content=ft.Text(message, size=FONT_SUB, color=TEXT),
+                actions=[
+                    ft.TextButton(
+                        content=ft.Text(t("btn_ok"), size=FONT_SUB, color=ACCENT),
+                        on_click=lambda e: page.pop_dialog(),
+                    ),
+                ],
+            )
+        )
+
     async def _commit_add(key_field, name_field, birthday_field, error_text,
                           stay_open=None):
-        # 校验 → 写本地存储 → 关闭弹窗并刷新界面；失败时留在弹窗内提示
+        # 校验 → 写本地存储 → 刷新界面；无论成功还是失败都弹窗提示
         key = (key_field.value or "").strip()
         name = (name_field.value or "").strip()
         birthday = _normalize_birthday(birthday_field.value)
 
+        def _fail(message):
+            error_text.value = message
+            page.update()
+            _show_result_dialog(False, message)
+
         if not key:
-            error_text.value = t("err_key_required")
-            page.update()
-            return
+            return _fail(t("err_key_required"))
         if birthday is None:
-            error_text.value = t("err_birthday_invalid")
-            page.update()
-            return
+            return _fail(t("err_birthday_invalid"))
         if key in BIRTHDAYS:
-            error_text.value = t("err_key_exists", key=key)
-            page.update()
-            return
+            return _fail(t("err_key_exists", key=key))
 
         display = name or key          # 没填角色名时用键名占位
         # 先在副本上算好，存储成功后再落到内存，避免写盘失败留下半条数据
@@ -915,9 +934,7 @@ def main(page: ft.Page):
         new_deleted = set(state["deleted"]) - {key}   # 重新添加：顺手清掉墓碑
         storage = _storage(page)
         if storage is None:
-            error_text.value = t("err_save_failed", error="storage unavailable")
-            page.update()
-            return
+            return _fail(t("err_save_failed", error="storage unavailable"))
         try:
             await storage.set(
                 CUSTOM_STORAGE_KEY,
@@ -928,9 +945,7 @@ def main(page: ft.Page):
                 json.dumps(sorted(new_deleted), ensure_ascii=False),
             )
         except Exception as exc:       # 存储失败则放弃，不留下半条数据
-            error_text.value = t("err_save_failed", error=str(exc))
-            page.update()
-            return
+            return _fail(t("err_save_failed", error=str(exc)))
 
         state["custom"] = new_custom
         state["deleted"] = new_deleted
@@ -949,32 +964,30 @@ def main(page: ft.Page):
             error_text.value = ""
             stay_open()
         page.update()
+        _show_result_dialog(True, t("add_success", name=display))
         # 新角色的生日也排进系统闹钟（保存后立刻生效，不必等下次启动）
         await _schedule_reminders([key])
 
     async def _commit_edit(original, key_field, name_field, birthday_field,
                            error_text, after_success=None):
-        # 校验 → 写本地存储 → 刷新界面；失败时留在页内提示
-        if original not in BIRTHDAYS:
-            error_text.value = t("err_no_selection")
+        # 校验 → 写本地存储 → 刷新界面；无论成功还是失败都弹窗提示
+        def _fail(message):
+            error_text.value = message
             page.update()
-            return
+            _show_result_dialog(False, message)
+
+        if original not in BIRTHDAYS:
+            return _fail(t("err_no_selection"))
         new_key = (key_field.value or "").strip()
         name = (name_field.value or "").strip()
         birthday = _normalize_birthday(birthday_field.value)
 
         if not new_key:
-            error_text.value = t("err_key_required")
-            page.update()
-            return
+            return _fail(t("err_key_required"))
         if birthday is None:
-            error_text.value = t("err_birthday_invalid")
-            page.update()
-            return
+            return _fail(t("err_birthday_invalid"))
         if new_key != original and new_key in BIRTHDAYS:
-            error_text.value = t("err_key_exists", key=new_key)
-            page.update()
-            return
+            return _fail(t("err_key_exists", key=new_key))
 
         display = name or new_key
         renamed = new_key != original
@@ -996,9 +1009,7 @@ def main(page: ft.Page):
 
         storage = _storage(page)
         if storage is None:
-            error_text.value = t("err_save_failed", error="storage unavailable")
-            page.update()
-            return
+            return _fail(t("err_save_failed", error="storage unavailable"))
         try:
             await storage.set(CUSTOM_STORAGE_KEY,
                               json.dumps(new_custom, ensure_ascii=False))
@@ -1007,9 +1018,7 @@ def main(page: ft.Page):
             await storage.set(EDITED_STORAGE_KEY,
                               json.dumps(new_edited, ensure_ascii=False))
         except Exception as exc:       # 存储失败则放弃，不留下半条数据
-            error_text.value = t("err_save_failed", error=str(exc))
-            page.update()
-            return
+            return _fail(t("err_save_failed", error=str(exc)))
 
         state["custom"] = new_custom
         state["deleted"] = new_deleted
@@ -1030,18 +1039,14 @@ def main(page: ft.Page):
         if after_success is not None:
             after_success(new_key)     # 编辑页：刷新候选并回填修改后的信息
         page.update()
+        _show_result_dialog(True, t("edit_success", name=display))
 
     # ---------- 删除角色 ----------
     def _confirm_delete(en=None, after_success=None):
         # 删除指定角色（默认取当前选中的）：先弹确认框
         en = en if en is not None else state["selected"]
         if en is None or en not in BIRTHDAYS:
-            page.show_dialog(
-                ft.SnackBar(
-                    ft.Text(t("err_no_selection"), size=FONT_SUB, color="#FFFFFF"),
-                    bgcolor=ACCENT_TODAY,
-                )
-            )
+            _show_result_dialog(False, t("err_no_selection"))
             return
         dialog = ft.AlertDialog(
             modal=True,
@@ -1068,7 +1073,9 @@ def main(page: ft.Page):
         # 从内存和客户端存储里移除角色；内置数据在包内不可改，只能记"墓碑"
         if en not in BIRTHDAYS:
             page.pop_dialog()
+            _show_result_dialog(False, t("err_no_selection"))
             return
+        removed_name = NAMES.get(en, en)
 
         new_custom = dict(state["custom"])
         new_deleted = set(state["deleted"])
@@ -1081,13 +1088,9 @@ def main(page: ft.Page):
 
         storage = _storage(page)
         if storage is None:
-            page.show_dialog(
-                ft.SnackBar(
-                    ft.Text(t("err_delete_failed", error="storage unavailable"),
-                            size=FONT_SUB, color="#FFFFFF"),
-                    bgcolor=ACCENT_TODAY,
-                )
-            )
+            page.pop_dialog()          # 先关掉确认框，再弹失败提示
+            _show_result_dialog(
+                False, t("err_delete_failed", error="storage unavailable"))
             return
         try:
             await storage.set(
@@ -1103,13 +1106,8 @@ def main(page: ft.Page):
                 json.dumps(new_edited, ensure_ascii=False),
             )
         except Exception as exc:
-            page.show_dialog(
-                ft.SnackBar(
-                    ft.Text(t("err_delete_failed", error=str(exc)),
-                            size=FONT_SUB, color="#FFFFFF"),
-                    bgcolor=ACCENT_TODAY,
-                )
-            )
+            page.pop_dialog()
+            _show_result_dialog(False, t("err_delete_failed", error=str(exc)))
             return
 
         state["custom"] = new_custom
@@ -1134,6 +1132,7 @@ def main(page: ft.Page):
         if after_success is not None:
             after_success()          # 设置面板：刷新删除候选并保持打开
         page.update()
+        _show_result_dialog(True, t("delete_success", name=removed_name))
 
     async def _load_custom_characters():
         # 启动时读回：应用内添加的角色 + 已删除的内置角色（墓碑），并入内存后刷新界面

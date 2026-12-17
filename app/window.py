@@ -168,6 +168,7 @@ def build_window():
     card_refs = []           # [(en, card, rank_frame, rank_label)]：同一角色可能同时在收藏区与 Top5 各有一张卡片
     card_badges = []
     section_labels = {"fav": None, "top": None}
+    empty_add_widgets = {"hint": None, "button": None}
 
     # 今天日期：用于判断“今天生日”以及生成日期文案
     today = clock.today()
@@ -279,6 +280,9 @@ def build_window():
                 text=t("favorites_title", n=len(favorite_characters)))
         if section_labels["top"] is not None:
             section_labels["top"].config(text=t("preview_title", top=top_count))
+        if empty_add_widgets["hint"] is not None:
+            empty_add_widgets["hint"].config(text=t("empty_add_hint"))
+            empty_add_widgets["button"].config(text=f"＋ {t('add_character')}")
         settings_button.config(text=t("settings"))
         # 开发者模式控制条上的文案
         dev_title_label.config(text=t("dev_title"))
@@ -336,8 +340,9 @@ def build_window():
         _set_favorite(en, en not in favorites)
 
     # ---------- 设置：添加 / 删除角色 ----------
-    def _open_settings():
-        # 设置窗口：先选功能（添加 / 删除），选中后再进入各自的子页
+    def _open_settings(start_view="menu"):
+        # 设置窗口：先选功能（添加 / 删除），选中后再进入各自的子页；
+        # start_view="add" 时（主页零角色引导按钮）直接打开「添加角色」子页
         dialog = tk.Toplevel(root)
         dialog.title(t("settings"))
         dialog.configure(bg=theme.BG)
@@ -1014,7 +1019,12 @@ def build_window():
                 _render_menu()
 
         dialog.bind("<Escape>", _on_escape)
-        _render_menu()
+        if start_view == "add":
+            _render_add()
+        elif start_view == "characters":
+            _render_character_settings()
+        else:
+            _render_menu()
         dialog.grab_set()
 
     # ---------- 顶部标题栏 ----------
@@ -1139,6 +1149,8 @@ def build_window():
         card_badges.clear()
         section_labels["fav"] = None
         section_labels["top"] = None
+        empty_add_widgets["hint"] = None
+        empty_add_widgets["button"] = None
 
         characters = _top_characters(5)
         favorite_characters = _favorite_characters(favorites)
@@ -1207,6 +1219,23 @@ def build_window():
         _add_section_header(t("preview_title", top=top_count), "top")
         for index, (en_name, days) in enumerate(characters, start=1):
             _add_card(en_name, days, index)
+
+        if not favorite_characters and not characters:
+            # 一个角色都没有：显示一行提示 + 一个直达「添加角色」页的按钮
+            hint = tk.Label(card_container, text=t("empty_add_hint"),
+                            bg=theme.BG, fg=theme.TEXT,
+                            font=theme.FONT_SUB, anchor="center")
+            hint.pack(fill="x", padx=18, pady=(30, 0))
+            add_button = tk.Button(
+                card_container, text=f"＋ {t('add_character')}",
+                command=lambda: _open_settings("add"),
+                bg=theme.ACCENT, fg="white", activebackground=theme.ACCENT,
+                activeforeground="white", relief="flat", bd=0,
+                font=theme.FONT_SUB, cursor="hand2", padx=24, pady=8,
+            )
+            add_button.pack(pady=(10, 24))
+            empty_add_widgets["hint"] = hint
+            empty_add_widgets["button"] = add_button
 
         # 卡片构建完成后，给整个卡片容器及其子控件绑定滚轮
         _bind_wheel(card_container)

@@ -404,6 +404,8 @@ def main(page: ft.Page):
         "fav_list": [],      # 收藏分区当前显示的角色 [(键名, 剩余天数)]，按生日临近排序
         "fav_header": None,  # 收藏分区标题控件
         "top_header": None,  # Top5 分区标题控件
+        "empty_hint_text": None,        # 零角色引导：提示行控件
+        "empty_add_button_text": None,  # 零角色引导：添加入口按钮文字控件
     }
     state["today_key"] = f"{state['today'].month:02d}-{state['today'].day:02d}"
 
@@ -569,6 +571,8 @@ def main(page: ft.Page):
         state["fav_list"] = fav_list
         state["fav_header"] = None
         state["top_header"] = None
+        state["empty_hint_text"] = None
+        state["empty_add_button_text"] = None
 
         dropdown.options = [
             ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
@@ -653,6 +657,28 @@ def main(page: ft.Page):
         for index, (en, days) in enumerate(state["top"], start=1):
             _add_card(en, days, index)
 
+        if not fav_list and not state["top"]:
+            # 一个角色都没有：一行提示 + 一个按钮，点击直达「设置 → 角色设置 → 添加角色」
+            empty_hint_text = ft.Text(t("empty_add_hint"), size=FONT_SUB, color=TEXT,
+                                      text_align=ft.TextAlign.CENTER)
+            empty_add_button_text = ft.Text(f"＋ {t('add_character')}", size=FONT_SUB,
+                                            weight="bold", color="#FFFFFF")
+            add_button = ft.Container(
+                content=empty_add_button_text,
+                bgcolor=ACCENT,
+                border_radius=8,
+                padding=ft.Padding(24, 12, 24, 12),
+                on_click=lambda e: _open_add_from_home(),
+            )
+            cards_list.controls.append(ft.Container(
+                content=empty_hint_text, alignment=ft.Alignment.CENTER,
+                margin=ft.Margin(18, 34, 18, 0)))
+            cards_list.controls.append(ft.Container(
+                content=ft.Row([add_button], alignment=ft.MainAxisAlignment.CENTER),
+                margin=ft.Margin(18, 12, 18, 24)))
+            state["empty_hint_text"] = empty_hint_text
+            state["empty_add_button_text"] = empty_add_button_text
+
     def _refresh_clock():
         # 顶部显示应用当前日期与时间，精确到秒（开发者模式下显示测试时间）
         now = _clock_now()
@@ -678,6 +704,9 @@ def main(page: ft.Page):
             state["fav_header"].value = t("favorites_title", n=len(state["fav_list"]))
         if state.get("top_header") is not None:
             state["top_header"].value = t("preview_title", top=state["top_count"])
+        if state.get("empty_hint_text") is not None:
+            state["empty_hint_text"].value = t("empty_add_hint")
+            state["empty_add_button_text"].value = f"＋ {t('add_character')}"
         footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
         settings_button.content.value = t("settings")
         # 开发者模式控制条上的文案
@@ -873,6 +902,13 @@ def main(page: ft.Page):
     def _open_settings(view="menu"):
         # 设置：菜单 / 添加 / 删除 / 关于，各自压一层整页
         _push_page(_settings_view(view))
+
+    def _open_add_from_home():
+        # 主页零角色引导按钮：直接进入 设置 → 角色设置 → 添加角色；返回键逐层退回
+        page.views.append(_settings_view("menu"))
+        page.views.append(_settings_view("characters"))
+        page.views.append(_settings_view("add"))
+        page.update()
 
     def _settings_view(view):
         # 按名称构造设置页（每次打开重新构造，文案与候选都是最新的）

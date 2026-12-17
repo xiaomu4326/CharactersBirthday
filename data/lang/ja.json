@@ -80,5 +80,6 @@
     "search_selected": "選択中：{name} · {key}",
     "search_no_match": "一致するキャラクターが見つかりません",
     "search_results": "{n} 人見つかりました。クリックして選択",
+    "search_results_more": "{n} 人見つかりました。上下にスクロールして選択",
     "search_not_selected": "キャラクターが未選択です"
 }

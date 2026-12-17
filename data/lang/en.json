@@ -80,5 +80,6 @@
     "search_selected": "Selected: {name} · {key}",
     "search_no_match": "No matching characters",
     "search_results": "Found {n} — click to select",
+    "search_results_more": "Found {n} — scroll for more, click to select",
     "search_not_selected": "No character selected"
 }

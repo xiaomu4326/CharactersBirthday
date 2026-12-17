@@ -794,13 +794,15 @@ def main(page: ft.Page):
 
         selected_text = ft.Text(_selected_text(chosen["key"]), size=FONT_META,
                                 color=ACCENT)
-        results_column = ft.Column(spacing=4)
+        # 结果区：超过 5 个匹配时固定为约 5 行高并在内部上下滚动，其余匹配不会铺满页面
+        results_column = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO)
 
         def _choose(en):
             chosen["key"] = en
             selected_text.value = _selected_text(en)
             search_field.value = ""
             results_column.controls.clear()
+            results_column.height = None
             if on_choose is not None:
                 on_choose(en)
             page.update()
@@ -808,22 +810,30 @@ def main(page: ft.Page):
         def _on_search_change(e):
             query = (e.control.value or "") if e is not None else (search_field.value or "")
             results_column.controls.clear()
+            results_column.height = None
             if query.strip():
                 found = _search_characters(query, pool["keys"], NAMES)
                 if found:
+                    many = len(found) > 5
                     results_column.controls.append(ft.Text(
-                        t("search_results", n=len(found)), size=FONT_META,
-                        color=SUBTEXT))
+                        t("search_results_more" if many else "search_results",
+                          n=len(found)),
+                        size=FONT_META, color=SUBTEXT))
                     for en in found:
                         results_column.controls.append(ft.Container(
                             content=ft.Text(f"{NAMES.get(en, en)} · {en}",
                                             size=FONT_SUB, color=TEXT),
+                            height=36,
+                            alignment=ft.Alignment.CENTER_LEFT,
                             bgcolor=CARD_BG,
                             border=_border(1, CARD_BORDER),
                             border_radius=6,
-                            padding=ft.Padding(12, 8, 12, 8),
+                            padding=ft.Padding(12, 0, 12, 0),
                             on_click=lambda e, k=en: _choose(k),
                         ))
+                    if many:
+                        # 固定视口约 5 行（计数行 + 5×36 + 间距，留一点余量）；内部滚动查看全部
+                        results_column.height = 232
                 else:
                     results_column.controls.append(ft.Text(
                         t("search_no_match"), size=FONT_META, color=SUBTEXT))
@@ -851,6 +861,7 @@ def main(page: ft.Page):
             selected_text.value = _selected_text(chosen["key"])
             search_field.value = ""
             results_column.controls.clear()
+            results_column.height = None
             return chosen["key"]
 
         refresh(candidates, initial_key)

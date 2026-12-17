@@ -80,5 +80,6 @@
     "search_selected": "已选择：{name} · {key}",
     "search_no_match": "没有找到匹配的角色",
     "search_results": "找到 {n} 位角色，点击选择",
+    "search_results_more": "找到 {n} 位角色，上下滑动查看更多，点击选择",
     "search_not_selected": "未选择角色"
 }

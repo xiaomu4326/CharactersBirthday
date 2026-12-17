@@ -303,18 +303,22 @@ def _all_characters(favorites=None):
     return [name for name, _ in items]
 
 
-def _top_characters(limit=5, favorites=None):
-    """主页预览列表：收藏角色全部置顶（收藏内部按生日临近），
-    剩余名额由非收藏里生日最近的补满。
-    """
-    favorites = favorites or set()
+def _top_characters(limit=5):
+    """最近生日 Top N：按生日剩余天数从近到远排序（与收藏无关，始终是全体角色里最近的 N 位）。"""
     items = [(name, days) for name, days in
              ((n, _remaining_days(n)) for n in BIRTHDAYS) if days is not None]
-    fav_items = sorted((item for item in items if item[0] in favorites),
-                       key=lambda item: item[1])
-    other_items = sorted((item for item in items if item[0] not in favorites),
-                         key=lambda item: item[1])
-    return fav_items + other_items[:max(limit - len(fav_items), 0)]
+    items.sort(key=lambda item: item[1])
+    return items[:limit]
+
+
+def _favorite_characters(favorites=None):
+    """收藏分区：收藏角色按生日剩余天数从近到远排序（缺失生日的忽略）。"""
+    favorites = favorites or set()
+    items = [(name, days) for name, days in
+             ((n, _remaining_days(n)) for n in BIRTHDAYS)
+             if name in favorites and days is not None]
+    items.sort(key=lambda item: item[1])
+    return items
 
 
 def _reminder_datetime(name, occurrence=0, now=None):
@@ -376,14 +380,17 @@ def main(page: ft.Page):
         "custom": {},      # 应用内添加的角色：键名 -> {"name", "birthday"}
         "deleted": set(),  # 已删除的内置角色键名（重启后也不显示）
         "edited": {},      # 修改角色信息后的覆盖值：键名 -> {"name", "birthday"}
-        "favorites": set(),  # 收藏的角色键名（首页置顶）
+        "favorites": set(),  # 收藏的角色键名（独立分区显示在 Top5 上方）
+        "fav_list": [],      # 收藏分区当前显示的角色 [(键名, 剩余天数)]，按生日临近排序
+        "fav_header": None,  # 收藏分区标题控件
+        "top_header": None,  # Top5 分区标题控件
     }
     state["today_key"] = f"{state['today'].month:02d}-{state['today'].day:02d}"
 
     # 系统通知服务（仅 Android 打包环境可用）；本地运行时为 None，退化为 SnackBar
     notifications = _BaseNotifications() if _BaseNotifications is not None else None
 
-    card_refs = {}     # en -> (card, rank_box, rank_text)
+    card_refs = []      # [(en, card, rank_box, rank_text)]：同一角色可能同时在收藏区与 Top5 各有一张卡片
     card_badges = []   # (badge_box, badge_text, en)
 
     def t(text_key, **kwargs):
@@ -456,7 +463,6 @@ def main(page: ft.Page):
     detail_countdown = ft.Text("--", size=FONT_COUNTDOWN, weight="bold",
                                color=ACCENT, text_align=ft.TextAlign.CENTER)
 
-    section = ft.Text("", size=FONT_META, color=SUBTEXT)
     footer = ft.Text("", size=FONT_META, color=SUBTEXT,
                      text_align=ft.TextAlign.CENTER)
 
@@ -523,7 +529,7 @@ def main(page: ft.Page):
         state["selected"] = en
         if en is not None:
             dropdown.value = en
-        for key, (card, rank_box, rank_text) in card_refs.items():
+        for key, card, rank_box, rank_text in card_refs:
             if key == en:
                 card.border = _border(2, ACCENT)
                 rank_box.bgcolor = ACCENT
@@ -535,10 +541,15 @@ def main(page: ft.Page):
         _refresh_detail()
 
     def _build_cards():
-        # 重建预览卡片：收藏角色全部置顶，其余按剩余天数从近到远补满
+        # 重建预览区：收藏角色单独成区放在最上方（按生日临近排序）；
+        # 下方始终是全体角色的最近生日 Top5（收藏不占 Top5 的名额）。
         state["all"] = _all_characters(state["favorites"])
-        state["top"] = _top_characters(5, state["favorites"])
+        state["top"] = _top_characters(5)
         state["top_count"] = len(state["top"])
+        fav_list = _favorite_characters(state["favorites"])
+        state["fav_list"] = fav_list
+        state["fav_header"] = None
+        state["top_header"] = None
 
         dropdown.options = [
             ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
@@ -549,7 +560,13 @@ def main(page: ft.Page):
         card_badges.clear()
         cards_list.controls.clear()
 
-        for index, (en, days) in enumerate(state["top"], start=1):
+        def _add_section_header(text):
+            header = ft.Text(text, size=FONT_META, color=SUBTEXT)
+            cards_list.controls.append(ft.Container(
+                content=header, margin=ft.Margin(18, 10, 18, 0)))
+            return header
+
+        def _add_card(en, days, index, starred=False):
             days_text, is_today = _days_text(days)
             badge_bg = ACCENT_TODAY if is_today else ACCENT
 
@@ -564,7 +581,7 @@ def main(page: ft.Page):
             )
 
             display_name = NAMES.get(en, en)
-            if en in state["favorites"]:
+            if starred:
                 display_name = f"★ {display_name}"
             name_block = ft.Column(
                 [
@@ -600,9 +617,22 @@ def main(page: ft.Page):
                 on_click=lambda e, en=en: _select(en),
             )
 
-            card_refs[en] = (card, rank_box, rank_text)
+            card_refs.append((en, card, rank_box, rank_text))
             card_badges.append((badge_box, badge_text, en))
             cards_list.controls.append(card)
+
+        # 收藏分区（仅当有收藏时显示）：全部收藏按生日临近排序，独立编号
+        if fav_list:
+            state["fav_header"] = _add_section_header(
+                t("favorites_title", n=len(fav_list)))
+            for index, (en, days) in enumerate(fav_list, start=1):
+                _add_card(en, days, index, starred=True)
+
+        # 最近生日 Top5：始终是全体角色里生日最近的 5 位，不受收藏影响
+        state["top_header"] = _add_section_header(
+            t("preview_title", top=state["top_count"]))
+        for index, (en, days) in enumerate(state["top"], start=1):
+            _add_card(en, days, index)
 
     def _refresh_clock():
         # 顶部显示应用当前日期与时间，精确到秒（开发者模式下显示测试时间）
@@ -625,12 +655,11 @@ def main(page: ft.Page):
         _refresh_clock()
         select_label.value = t("select_character")
         detail_caption.value = t("until_next_birthday")
-        if state["favorites"] & set(state["all"]):
-            section.value = t("preview_title_pinned", top=state["top_count"])
-            footer.value = t("total_count_pinned", n=len(state["all"]), top=state["top_count"])
-        else:
-            section.value = t("preview_title", top=state["top_count"])
-            footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
+        if state.get("fav_header") is not None:
+            state["fav_header"].value = t("favorites_title", n=len(state["fav_list"]))
+        if state.get("top_header") is not None:
+            state["top_header"].value = t("preview_title", top=state["top_count"])
+        footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
         settings_button.content.value = t("settings")
         # 开发者模式控制条上的文案
         dev_title.value = t("dev_title")
@@ -1623,11 +1652,7 @@ def main(page: ft.Page):
         margin=ft.Margin(16, 10, 16, 0),
     )
 
-    section_row = ft.Container(
-        content=section,
-        margin=ft.Margin(18, 10, 18, 0),
-    )
-
+    # 分区标题随卡片一起放在 cards_list 内（收藏区在上，Top5 在下）
     footer_row = ft.Container(
         content=footer,
         margin=ft.Margin(0, 6, 0, 14),
@@ -1747,7 +1772,7 @@ def main(page: ft.Page):
     page.add(
         ft.SafeArea(
             content=ft.Column(
-                [header, select_row, detail, section_row, cards_list,
+                [header, select_row, detail, cards_list,
                  footer_row, dev_bar],
                 spacing=0,
                 horizontal_alignment=ft.CrossAxisAlignment.STRETCH,

@@ -51,22 +51,26 @@ def _normalize_birthday(text):
     return f"{month:02d}-{day:02d}"
 
 
-def _top_characters(limit=5, favorites=None):
-    """主页预览卡片列表：收藏角色全部置顶（收藏内部按生日临近），
-    剩余名额由非收藏里生日最近的补满。
-    """
-    favorites = favorites or set()
+def _top_characters(limit=5):
+    """最近生日 Top N：按生日剩余天数从近到远排序（与收藏无关，始终是全体角色里最近的 N 位）。"""
     remaining = remainDays.get_all_characters_remaining_days()
     items = [(name, days) for name, days in remaining.items() if days is not None]
-    fav_items = sorted((item for item in items if item[0] in favorites),
-                       key=lambda item: item[1])
-    other_items = sorted((item for item in items if item[0] not in favorites),
-                         key=lambda item: item[1])
-    return fav_items + other_items[:max(limit - len(fav_items), 0)]
+    items.sort(key=lambda item: item[1])
+    return items[:limit]
+
+
+def _favorite_characters(favorites=None):
+    """收藏分区：收藏角色按生日剩余天数从近到远排序（缺失生日的忽略）。"""
+    favorites = favorites or set()
+    remaining = remainDays.get_all_characters_remaining_days()
+    items = [(name, days) for name, days in remaining.items()
+             if name in favorites and days is not None]
+    items.sort(key=lambda item: item[1])
+    return items
 
 
 def _all_characters(favorites=None):
-    """返回全部角色英文名列表：收藏在前，各自按生日临近排序（缺失生日的排最后）。"""
+    """返回全部角色英文名列表（下拉框用）：收藏在前，各自按生日临近排序（缺失生日的排最后）。"""
     favorites = favorites or set()
     remaining = remainDays.get_all_characters_remaining_days()
     items = [(name, days) for name, days in remaining.items()]
@@ -137,15 +141,17 @@ def build_window():
     favorites = {key for key in fileOperations.read_favorites()
                  if key in fileOperations.read_all_characters_birthday()}
 
-    # 读取角色数据：日文名、主页卡片列表、以及全部角色列表
+    # 读取角色数据：日文名、最近生日 Top5、以及全部角色列表（下拉框收藏优先）
     names = fileOperations.read_all_characters_names()
-    characters = _top_characters(5, favorites)
+    characters = _top_characters(5)
     all_characters = _all_characters(favorites)
+    favorite_characters = _favorite_characters(favorites)
     top_count = len(characters)
-    # 当前选中的角色（默认显示列表的第一位：有收藏时为最近生日的收藏角色）
+    # 当前选中的角色（默认最近生日的角色）
     selected = {"en": characters[0][0] if characters else None}
-    card_refs = {}
+    card_refs = []           # [(en, card, rank_frame, rank_label)]：同一角色可能同时在收藏区与 Top5 各有一张卡片
     card_badges = []
+    section_labels = {"fav": None, "top": None}
 
     # 今天日期：用于判断“今天生日”以及生成日期文案
     today = clock.today()
@@ -196,7 +202,7 @@ def build_window():
         selected["en"] = en_name
         if en_name in all_characters:
             combobox.current(all_characters.index(en_name))
-        for en, (card, rank_frame, rank_label) in card_refs.items():
+        for en, card, rank_frame, rank_label in card_refs:
             if en == en_name:
                 card.config(highlightbackground=theme.ACCENT)
                 rank_frame.config(bg=theme.ACCENT)
@@ -251,12 +257,12 @@ def build_window():
         _refresh_clock()
         select_label.config(text=t("select_character"))
         detail_caption.config(text=t("until_next_birthday"))
-        if favorites & set(all_characters):
-            section.config(text=t("preview_title_pinned", top=top_count))
-            footer.config(text=t("total_count_pinned", n=len(all_characters), top=top_count))
-        else:
-            section.config(text=t("preview_title", top=top_count))
-            footer.config(text=t("total_count", n=len(all_characters), top=top_count))
+        footer.config(text=t("total_count", n=len(all_characters), top=top_count))
+        if section_labels["fav"] is not None:
+            section_labels["fav"].config(
+                text=t("favorites_title", n=len(favorite_characters)))
+        if section_labels["top"] is not None:
+            section_labels["top"].config(text=t("preview_title", top=top_count))
         settings_button.config(text=t("settings"))
         # 开发者模式控制条上的文案
         dev_title_label.config(text=t("dev_title"))
@@ -841,12 +847,7 @@ def build_window():
                                 font=theme.FONT_COUNTDOWN, anchor="center")
     detail_countdown.pack(fill="x", padx=14, pady=(2, 12))
 
-    # ---------- 预览区标题 ----------
-    section = tk.Label(root, bg=theme.BG, fg=theme.SUBTEXT,
-                       font=theme.FONT_META, anchor="w")
-    section.pack(fill="x", padx=18, pady=(10, 0))
-
-    # ---------- 可滚动的卡片区域 ----------
+    # ---------- 可滚动的卡片区域（收藏分区在顶部，下方是最近生日 Top5） ----------
     scroll_frame = tk.Frame(root, bg=theme.BG)
     scroll_frame.pack(fill="both", expand=True)
 
@@ -887,15 +888,19 @@ def build_window():
 
     # ---------- 卡片 ----------
     def _build_cards():
-        # 重建预览卡片：清空旧卡片，按最新剩余天数重新排序 Top5
-        nonlocal characters, all_characters, top_count
+        # 重建预览区：收藏角色单独成区放在最上方（按生日临近排序）；
+        # 下方始终是全体角色的最近生日 Top5（收藏不占 Top5 的名额）。
+        nonlocal characters, all_characters, favorite_characters, top_count
 
         for child in card_container.winfo_children():
             child.destroy()
         card_refs.clear()
         card_badges.clear()
+        section_labels["fav"] = None
+        section_labels["top"] = None
 
-        characters = _top_characters(5, favorites)
+        characters = _top_characters(5)
+        favorite_characters = _favorite_characters(favorites)
         all_characters = _all_characters(favorites)
         top_count = len(characters)
 
@@ -903,13 +908,19 @@ def build_window():
             values=[f"{names.get(en, en)} · {en}" for en in all_characters],
         )
 
-        for index, (en_name, days) in enumerate(characters, start=1):
+        def _add_section_header(text, key):
+            label = tk.Label(card_container, text=text, bg=theme.BG,
+                             fg=theme.SUBTEXT, font=theme.FONT_META, anchor="w")
+            label.pack(fill="x", padx=18, pady=(10, 0))
+            section_labels[key] = label
+
+        def _add_card(en_name, days, index, starred=False):
             # 每张卡片一个 Frame，2 像素描边（选中时改为强调色）
             card = tk.Frame(card_container, bg=theme.CARD_BG,
                             highlightbackground=theme.CARD_BORDER, highlightthickness=2)
             card.pack(fill="x", padx=16, pady=6)
 
-            # 左侧序号徽章
+            # 左侧序号徽章（每个分区各自从 1 开始编号）
             rank = tk.Frame(card, bg=theme.RANK_BG, width=28, height=28)
             rank.pack_propagate(False)
             rank.pack(side="left", padx=(12, 10), pady=12)
@@ -930,7 +941,7 @@ def build_window():
             name_block.pack(side="left", fill="x", expand=True, pady=10)
 
             ja_name = names.get(en_name, en_name)
-            if en_name in favorites:
+            if starred:
                 ja_name = f"★ {ja_name}"
             tk.Label(name_block, text=ja_name, bg=theme.CARD_BG, fg=theme.TEXT,
                      font=theme.FONT_NAME, anchor="w").pack(anchor="w")
@@ -940,8 +951,21 @@ def build_window():
                      fg=theme.SUBTEXT, font=theme.FONT_META, anchor="w").pack(anchor="w")
 
             # 记录卡片与序号控件，便于切换选中时更新颜色；并绑定点击选中
-            card_refs[en_name] = (card, rank, rank_label)
+            # （同一角色可能同时在收藏分区与 Top5 各有一张卡片，所以用列表保存）
+            card_refs.append((en_name, card, rank, rank_label))
             _bind_click(card, lambda e, en=en_name: _select(en))
+
+        # 收藏分区（仅当有收藏时显示）：全部收藏按生日临近排序，独立编号
+        if favorite_characters:
+            _add_section_header(
+                t("favorites_title", n=len(favorite_characters)), "fav")
+            for index, (en_name, days) in enumerate(favorite_characters, start=1):
+                _add_card(en_name, days, index, starred=True)
+
+        # 最近生日 Top5：始终是全体角色里生日最近的 5 位，不受收藏影响
+        _add_section_header(t("preview_title", top=top_count), "top")
+        for index, (en_name, days) in enumerate(characters, start=1):
+            _add_card(en_name, days, index)
 
         # 卡片构建完成后，给整个卡片容器及其子控件绑定滚轮
         _bind_wheel(card_container)

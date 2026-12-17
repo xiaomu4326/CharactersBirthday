@@ -287,16 +287,17 @@ def build_window():
                           fg=(theme.ACCENT_TODAY if is_fav else theme.SUBTEXT),
                           state="normal")
 
-    def _toggle_favorite():
-        # 收藏 / 取消收藏当前选中的角色，写入本地文件并立即重排主页卡片
-        en = selected["en"]
+    def _set_favorite(en, favorite):
+        # 收藏 / 取消收藏指定角色，写入本地文件并立即刷新主页；成功返回 True
         if en is None or en not in all_characters:
-            return
+            return False
         previous = set(favorites)
-        if en in favorites:
-            favorites.discard(en)
-        else:
+        if favorite:
             favorites.add(en)
+        else:
+            favorites.discard(en)
+        if favorites == previous:
+            return True
         try:
             fileOperations.write_favorites(favorites)
         except OSError as exc:
@@ -304,10 +305,19 @@ def build_window():
             favorites.update(previous)
             messagebox.showerror(t("op_fail_title"),
                                  t("err_save_failed", error=exc))
-            return
+            return False
         _build_cards()
         _apply_lang()
-        _select(en)
+        if selected["en"] is not None:
+            _select(selected["en"])
+        return True
+
+    def _toggle_favorite():
+        # 详情卡收藏按钮：切换当前选中角色的收藏状态
+        en = selected["en"]
+        if en is None or en not in all_characters:
+            return
+        _set_favorite(en, en not in favorites)
 
     # ---------- 设置：添加 / 删除角色 ----------
     def _open_settings():
@@ -433,8 +443,97 @@ def build_window():
             heading.config(text=f"{t('settings')} · {t('character_settings')}")
             _menu_button(f"＋ {t('add_character')}", _render_add)
             _menu_button(t("edit_character"), _render_edit)
+            _menu_button(t("favorite_manage"), _render_favorites)
             _menu_button(f"－ {t('delete_character')}", _render_delete, danger=True)
             _plain_button(_button_row(), t("btn_back"), _render_menu).pack(side="right")
+            _center()
+
+        # ---------- 收藏角色管理：查看 / 取消收藏 / 添加收藏 ----------
+        def _render_favorites():
+            view["name"] = "favorites"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('favorite_manage')}")
+            heading.config(text=f"{t('settings')} · {t('favorite_manage')}")
+            fav_items = _favorite_characters(favorites)
+            fav_keys = [en for en, _ in fav_items]
+
+            _hint(t("favorite_manage_hint"))
+            tk.Label(content, text=t("favorite_list_label", n=len(fav_items)),
+                     bg=theme.BG, fg=theme.TEXT, font=theme.FONT_SUB,
+                     anchor="w").pack(fill="x", pady=(12, 0))
+
+            fav_error = tk.Label(content, text="", bg=theme.BG, fg=theme.ERROR,
+                                 font=theme.FONT_META, anchor="w")
+            if fav_items:
+                list_frame = tk.Frame(content, bg=theme.BG)
+                list_frame.pack(fill="x", pady=(4, 0))
+                listbox = tk.Listbox(
+                    list_frame, height=min(len(fav_items), 7),
+                    font=theme.FONT_SUB, bg=theme.CARD_BG, fg=theme.TEXT,
+                    selectbackground=theme.RANK_BG, selectforeground=theme.TEXT,
+                    relief="flat", highlightthickness=1,
+                    highlightbackground=theme.CARD_BORDER,
+                    activestyle="none", exportselection=False,
+                )
+                scrollbar = tk.Scrollbar(list_frame, orient="vertical",
+                                         command=listbox.yview)
+                listbox.configure(yscrollcommand=scrollbar.set)
+                scrollbar.pack(side="right", fill="y")
+                listbox.pack(side="left", fill="both", expand=True)
+                for en, days in fav_items:
+                    birthday = fileOperations.read_selected_character_birthday(en)
+                    listbox.insert(
+                        "end",
+                        f"★ {names.get(en, en)} · {birthday} · {_days_text(days)[0]}",
+                    )
+                listbox.selection_set(0)   # 默认选中第一位，方便直接取消
+
+                fav_error.pack(fill="x", pady=(4, 0))
+
+                def _remove_selected():
+                    picked = listbox.curselection()
+                    if not picked:
+                        fav_error.config(text=t("favorite_select_first"))
+                        return
+                    en = fav_keys[picked[0]]
+                    if _set_favorite(en, False):
+                        _render_favorites()
+
+                remove_row = _button_row()
+                _primary_button(remove_row, t("favorite_remove"),
+                                _remove_selected, danger=True).pack(side="right")
+            else:
+                _hint(t("favorite_none"))
+
+            tk.Label(content, text=t("favorite_add_section"),
+                     bg=theme.BG, fg=theme.TEXT, font=theme.FONT_SUB,
+                     anchor="w").pack(fill="x", pady=(14, 0))
+            non_favorites = [en for en in all_characters if en not in favorites]
+            if non_favorites:
+                _hint(t("favorite_pick"))
+                add_combo = ttk.Combobox(content, state="readonly",
+                                         font=theme.FONT_SUB)
+                add_combo.config(
+                    values=[f"{names.get(en, en)} · {en}" for en in non_favorites])
+                add_combo.current(0)
+                add_combo.pack(fill="x", pady=(4, 0))
+
+                def _add_selected():
+                    idx = add_combo.current()
+                    if idx < 0 or idx >= len(non_favorites):
+                        return
+                    if _set_favorite(non_favorites[idx], True):
+                        _render_favorites()
+
+                add_row = tk.Frame(content, bg=theme.BG)
+                add_row.pack(fill="x", pady=(8, 0))
+                _primary_button(add_row, t("favorite_add"),
+                                _add_selected).pack(side="right")
+            else:
+                _hint(t("favorite_all_added"))
+
+            _plain_button(_button_row(), t("btn_back"),
+                          _render_character_settings).pack(side="right")
             _center()
 
         # ---------- 语言设置：直接选择语言 ----------
@@ -767,7 +866,7 @@ def build_window():
         def _on_escape(event):
             if view["name"] == "menu":
                 dialog.destroy()
-            elif view["name"] in ("add", "delete", "edit"):
+            elif view["name"] in ("add", "delete", "edit", "favorites"):
                 _render_character_settings()
             else:
                 _render_menu()

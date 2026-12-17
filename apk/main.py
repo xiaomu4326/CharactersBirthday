@@ -802,11 +802,88 @@ def main(page: ft.Page):
                         lambda e: _open_settings("edit"),
                     ),
                     _settings_entry(
+                        t("favorite_manage"), TEXT,
+                        lambda e: _open_settings("favorites"),
+                    ),
+                    _settings_entry(
                         f"－ {t('delete_character')}", ERROR,
                         lambda e: _open_settings("delete"),
                     ),
                 ],
                 "/settings/characters",
+            )
+
+        if view == "favorites":
+            fav_items = _favorite_characters(state["favorites"])
+            controls = [
+                ft.Text(t("favorite_manage_hint"), size=FONT_META, color=SUBTEXT),
+                ft.Text(t("favorite_list_label", n=len(fav_items)),
+                        size=FONT_SUB, weight="bold", color=TEXT),
+            ]
+            if not fav_items:
+                controls.append(ft.Text(t("favorite_none"), size=FONT_SUB,
+                                        color=SUBTEXT))
+            else:
+                for en, days in fav_items:
+                    info = ft.Column(
+                        [
+                            ft.Text(f"★ {NAMES.get(en, en)}", size=FONT_SUB,
+                                    weight="bold", color=TEXT),
+                            ft.Text(f"{BIRTHDAYS.get(en, '')} · {_days_text(days)[0]}",
+                                    size=FONT_META, color=SUBTEXT),
+                        ],
+                        spacing=2,
+                        expand=True,
+                    )
+                    remove_button = ft.TextButton(
+                        content=ft.Text(t("favorite_remove"), size=FONT_META,
+                                        color=ERROR),
+                        on_click=lambda e, k=en: page.run_task(_manage_toggle, k, False),
+                    )
+                    controls.append(ft.Container(
+                        content=ft.Row(
+                            [info, remove_button],
+                            spacing=8,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        bgcolor=CARD_BG,
+                        border=_border(1, CARD_BORDER),
+                        border_radius=8,
+                        padding=ft.Padding(14, 8, 8, 8),
+                    ))
+            controls.append(ft.Text(t("favorite_add_section"), size=FONT_SUB,
+                                    weight="bold", color=TEXT))
+            non_favorites = [en for en in _all_characters()
+                             if en not in state["favorites"]]
+            if non_favorites:
+                add_pick = {"en": non_favorites[0]}
+                add_dropdown = ft.Dropdown(
+                    options=[
+                        ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
+                        for en in non_favorites
+                    ],
+                    value=non_favorites[0],
+                    label=t("favorite_pick"),
+                    text_size=FONT_SUB,
+                    fill_color=CARD_BG,
+                    border_color=CARD_BORDER,
+                    color=TEXT,
+                    on_select=lambda e: add_pick.__setitem__("en", e.control.value),
+                )
+
+                def _add_from_manage(e):
+                    page.run_task(_manage_toggle, add_pick["en"], True)
+
+                controls.append(add_dropdown)
+                controls.append(_settings_entry(t("favorite_add"), ACCENT,
+                                                _add_from_manage))
+            else:
+                controls.append(ft.Text(t("favorite_all_added"), size=FONT_SUB,
+                                        color=SUBTEXT))
+            return _page(
+                f"{t('settings')} · {t('favorite_manage')}",
+                controls,
+                "/settings/favorites",
             )
 
         if view == "language":
@@ -1052,30 +1129,47 @@ def main(page: ft.Page):
         except Exception:
             pass
 
-    async def _toggle_favorite(en):
-        # 收藏 / 取消收藏：写入本地存储后重排主页（收藏置顶）
+    async def _set_favorite(en, favorite):
+        # 收藏 / 取消收藏：写入本地存储后重排主页；成功返回 True（失败弹提示）
         if en is None or en not in BIRTHDAYS:
-            return
+            return False
         new_favorites = set(state["favorites"])
-        if en in new_favorites:
-            new_favorites.discard(en)
-        else:
+        if favorite:
             new_favorites.add(en)
+        else:
+            new_favorites.discard(en)
+        if new_favorites == state["favorites"]:
+            return True
         storage = _storage(page)
         if storage is None:
             _show_result_dialog(False, t("err_save_failed", error="storage unavailable"))
-            return
+            return False
         try:
             await storage.set(FAVORITE_STORAGE_KEY,
                               json.dumps(sorted(new_favorites), ensure_ascii=False))
         except Exception as exc:
             _show_result_dialog(False, t("err_save_failed", error=str(exc)))
-            return
+            return False
         state["favorites"] = new_favorites
         _build_cards()
         _apply_lang()
-        _select(en)
+        if state["selected"] is not None:
+            _select(state["selected"])
         page.update()
+        return True
+
+    async def _toggle_favorite(en):
+        # 主页详情卡收藏按钮：切换该角色的收藏状态
+        if en is None or en not in BIRTHDAYS:
+            return
+        await _set_favorite(en, en not in state["favorites"])
+
+    async def _manage_toggle(en, favorite):
+        # 设置 → 收藏角色管理：添加 / 取消收藏，成功后重建当前管理页
+        ok = await _set_favorite(en, favorite)
+        if ok and page.views and getattr(page.views[-1], "route", None) == "/settings/favorites":
+            page.views[-1] = _settings_view("favorites")
+            page.update()
 
     def _show_result_dialog(success, message):
         # 角色数据操作结束后的统一弹窗：无论成功还是失败都提示

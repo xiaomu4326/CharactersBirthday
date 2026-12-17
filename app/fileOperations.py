@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 
-from . import paths
+from . import defaultData, paths
 
 
 def _data_file(relative_path):
@@ -79,6 +79,42 @@ def read_favorites():
 def write_favorites(favorites):
     """把收藏角色的键名集合写回 data/favorites.json（原子写入、排序、去重）。"""
     _write_json("favorites.json", sorted(set(favorites)))
+
+
+def reset_to_defaults():
+    """恢复初始设置：把角色数据写回随软件分发的内置默认值，并清空收藏。
+
+    「恢复初始」只涉及角色数据与收藏；语言等界面设置由调用方保留。
+    写入中途失败时会把三个文件按原字节恢复；最终仍失败则抛出 OSError。
+    """
+    birthdays_path = _data_file("characters_birthday_data.json")
+    names_path = _data_file("characters_name.json")
+    favorites_path = _data_file("favorites.json")
+    previous = {}
+    for path in (birthdays_path, names_path, favorites_path):
+        try:
+            with open(path, "rb") as file:
+                previous[path] = file.read()
+        except FileNotFoundError:
+            previous[path] = None
+    try:
+        _write_json("characters_birthday_data.json", dict(defaultData.DEFAULT_BIRTHDAYS))
+        _write_json("characters_name.json", dict(defaultData.DEFAULT_NAMES))
+        if previous[favorites_path] is not None:
+            os.remove(favorites_path)
+    except BaseException:
+        # 尽力回滚到操作前的文件内容，避免中途失败留下半恢复状态
+        for path, content in previous.items():
+            try:
+                if content is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    with open(path, "wb") as file:
+                        file.write(content)
+            except OSError:
+                pass
+        raise
 
 
 def character_exists(character_name):

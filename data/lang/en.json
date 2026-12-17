@@ -81,5 +81,9 @@
     "search_no_match": "No matching characters",
     "search_results": "Found {n} — click to select",
     "search_results_more": "Found {n} — scroll for more, click to select",
-    "search_not_selected": "No character selected"
+    "search_not_selected": "No character selected",
+    "reset_settings": "Restore initial settings",
+    "reset_confirm": "Restore initial settings?\nAdded characters will be removed, favorites cleared, edits reverted and default characters restored; developer mode will be turned off.\nYour language setting is kept. This cannot be undone.",
+    "reset_success": "Initial settings restored: all default characters are back, added characters and favorites were cleared, developer mode is off, and your language setting was kept.",
+    "reset_failed": "Failed to restore initial settings: {error}"
 }

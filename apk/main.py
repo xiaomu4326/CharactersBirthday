@@ -31,6 +31,10 @@ if _BaseNotifications is not None and not getattr(_BaseNotifications, "_c", None
 
 from data import APP_VERSION, BIRTHDAYS, GITHUB_URL, NAMES, TRANSLATIONS
 
+# 软件最初的默认角色数据（「恢复初始设置」用）：运行时增删改只改内存/本地存储，这里保留快照
+DEFAULT_BIRTHDAYS = dict(BIRTHDAYS)
+DEFAULT_NAMES = dict(NAMES)
+
 # ---------- 配色（与 theme.py 一致） ----------
 BG = "#ECEFF4"           # 页面背景
 HEADER_BG = "#2E3440"    # 顶部栏
@@ -893,6 +897,10 @@ def main(page: ft.Page):
                         t("about"), TEXT,
                         lambda e: _open_settings("about"),
                     ),
+                    _settings_entry(
+                        t("reset_settings"), ERROR,
+                        lambda e: _confirm_reset_settings(),
+                    ),
                 ],
                 "/settings",
             )
@@ -1392,6 +1400,77 @@ def main(page: ft.Page):
             after_success(new_key)     # 编辑页：刷新候选并回填修改后的信息
         page.update()
         _show_result_dialog(True, t("edit_success", name=display))
+
+    # ---------- 恢复初始设置 ----------
+    def _confirm_reset_settings():
+        # 恢复初始设置前先确认：会删掉添加的角色、收藏与修改，并还原默认角色
+        confirm_dialog = ft.AlertDialog(
+            modal=True,
+            bgcolor=CARD_BG,
+            title=ft.Text(t("reset_settings"), size=FONT_NAME, weight="bold",
+                          color=TEXT),
+            content=ft.Text(t("reset_confirm"), size=FONT_SUB, color=TEXT),
+            actions=[
+                ft.TextButton(
+                    content=ft.Text(t("btn_cancel"), size=FONT_SUB, color=SUBTEXT),
+                    on_click=lambda e: page.pop_dialog(),
+                ),
+                ft.TextButton(
+                    content=ft.Text(t("reset_settings"), size=FONT_SUB, color=ERROR),
+                    on_click=lambda e: page.run_task(_commit_reset_settings),
+                ),
+            ],
+        )
+        page.show_dialog(confirm_dialog)
+
+    async def _commit_reset_settings():
+        # 恢复初始状态：清空本地存储的自定义/墓碑/编辑覆盖/收藏，写回默认角色；
+        # 开发者模式关闭；语言 state["lang"] 保持不变；提醒按默认角色重建
+        storage = _storage(page)
+        if storage is None:
+            page.pop_dialog()
+            _show_result_dialog(False, t("reset_failed", error="storage unavailable"))
+            return
+        old_keys = set(BIRTHDAYS) | set(state["custom"]) | set(state["edited"])
+        try:
+            await storage.set(CUSTOM_STORAGE_KEY, "{}")
+            await storage.set(DELETED_STORAGE_KEY, "[]")
+            await storage.set(EDITED_STORAGE_KEY, "{}")
+            await storage.set(FAVORITE_STORAGE_KEY, "[]")
+        except Exception as exc:
+            page.pop_dialog()
+            _show_result_dialog(False, t("reset_failed", error=str(exc)))
+            return
+        page.pop_dialog()          # 关掉确认框
+        state["custom"] = {}
+        state["deleted"] = set()
+        state["edited"] = {}
+        state["favorites"] = set()
+        state["notified_date"] = None
+        BIRTHDAYS.clear()
+        BIRTHDAYS.update(DEFAULT_BIRTHDAYS)
+        NAMES.clear()
+        NAMES.update(DEFAULT_NAMES)
+        _clock_dev_disable()       # 开发者模式属于设置，一并回到初始关闭状态
+        today = _clock_today()
+        state["today"] = today
+        state["today_key"] = f"{today.month:02d}-{today.day:02d}"
+        _build_cards()
+        _apply_lang()
+        fallback = state["top"][0][0] if state["top"] else (
+            state["all"][0] if state["all"] else None)
+        if fallback is not None:
+            _select(fallback)
+        else:
+            state["selected"] = None
+            _refresh_detail()
+        _refresh_dev_bar()
+        page.update()
+        # 系统闹钟：撤掉已不存在的角色（自定义/改名的键），再按默认角色重新排一遍
+        for old_name in old_keys - set(DEFAULT_BIRTHDAYS):
+            await _cancel_reminders(old_name)
+        await _schedule_reminders(list(BIRTHDAYS))
+        _show_result_dialog(True, t("reset_success"))
 
     # ---------- 删除角色 ----------
     def _confirm_delete(en=None, after_success=None):

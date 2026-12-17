@@ -548,6 +548,23 @@ def build_window():
             _refresh(candidates, initial_key)
             return (lambda: chosen["key"]), _refresh
 
+        # ---------- 恢复初始设置：默认角色 + 空收藏；保留当前语言，关闭开发者模式 ----------
+        def _confirm_reset_settings():
+            if not messagebox.askyesno(t("reset_settings"), t("reset_confirm"),
+                                       parent=dialog, icon="warning",
+                                       default="no"):
+                return
+            try:
+                fileOperations.reset_to_defaults()
+            except OSError as exc:
+                _notify(False, t("reset_failed", error=exc))
+                return
+            favorites.clear()
+            clock.disable_dev_mode()
+            _dev_time_changed()    # 回到真实今天并隐藏底部测试时间控制条
+            _reload_characters()   # 重读默认角色与空收藏、重建卡片并选中最近生日的角色
+            _notify(True, t("reset_success"))
+
         # ---------- 设置菜单：角色设置 / 语言设置 / 关于 ----------
         def _render_menu():
             view["name"] = "menu"
@@ -558,6 +575,7 @@ def build_window():
             _menu_button(t("language_settings"), _render_language)
             _menu_button(t("developer_mode"), _render_developer)
             _menu_button(t("about"), _render_about)
+            _menu_button(t("reset_settings"), _confirm_reset_settings, danger=True)
             _plain_button(_button_row(), t("btn_close"), dialog.destroy).pack(side="right")
             _center()
 

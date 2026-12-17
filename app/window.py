@@ -670,7 +670,7 @@ def build_window():
                 _primary_button(add_row, t("favorite_add"),
                                 _add_selected).pack(side="right")
             else:
-                _hint(t("favorite_all_added"))
+                _hint(t("favorite_all_added") if all_characters else t("no_data"))
 
             _plain_button(_button_row(), t("btn_back"),
                           _render_character_settings).pack(side="right")
@@ -830,7 +830,7 @@ def build_window():
                 if not all_characters:
                     refresh_edit_search([], None)
                     _fill_fields(None)
-                    edit_error.config(text=t("no_characters"))
+                    edit_error.config(text=t("no_data"))
                     return
                 if select_key in all_characters:
                     key = select_key

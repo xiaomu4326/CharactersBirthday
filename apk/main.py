@@ -547,8 +547,7 @@ def main(page: ft.Page):
     def _select(en):
         # 切换选中角色：同步下拉框显示、高亮对应卡片，并刷新详情卡片
         state["selected"] = en
-        if en is not None:
-            dropdown.value = en
+        dropdown.value = en
         for key, card, rank_box, rank_text in card_refs:
             if key == en:
                 card.border = _border(2, ACCENT)
@@ -982,8 +981,9 @@ def main(page: ft.Page):
                 controls.append(_settings_entry(t("favorite_add"), ACCENT,
                                                 _add_from_manage))
             else:
-                controls.append(ft.Text(t("favorite_all_added"), size=FONT_SUB,
-                                        color=SUBTEXT))
+                controls.append(ft.Text(
+                    t("favorite_all_added") if _all_characters() else t("no_data"),
+                    size=FONT_SUB, color=SUBTEXT))
             return _page(
                 f"{t('settings')} · {t('favorite_manage')}",
                 controls,
@@ -1109,6 +1109,8 @@ def main(page: ft.Page):
             error_text = ft.Text("", size=FONT_META, color=ERROR)
 
             _fill_edit_fields(get_edit_selected())
+            if not state["all"]:
+                error_text.value = t("no_data")
 
             def _after_edit(new_key):
                 # 保存成功：重建候选并回填修改后的信息，留在编辑页
@@ -1462,8 +1464,7 @@ def main(page: ft.Page):
         if fallback is not None:
             _select(fallback)
         else:
-            state["selected"] = None
-            _refresh_detail()
+            _select(None)
         _refresh_dev_bar()
         page.update()
         # 系统闹钟：撤掉已不存在的角色（自定义/改名的键），再按默认角色重新排一遍
@@ -1564,8 +1565,7 @@ def main(page: ft.Page):
         if fallback is not None:
             _select(fallback)
         else:
-            state["selected"] = None
-            _refresh_detail()
+            _select(None)             # 一个角色都不剩：清空下拉框与详情
         if after_success is not None:
             after_success()          # 设置面板：刷新删除候选并保持打开
         page.update()
@@ -1659,8 +1659,11 @@ def main(page: ft.Page):
         if changed:
             _build_cards()
             _apply_lang()
-            if state["selected"] is not None:
-                _select(state["selected"])
+            if state["selected"] not in BIRTHDAYS:
+                # 启动时默认选中的角色可能已在本地被删除或改名：回退到当前最近生日的角色
+                state["selected"] = state["top"][0][0] if state["top"] else (
+                    state["all"][0] if state["all"] else None)
+            _select(state["selected"])
             page.update()
         _maybe_notify()
         # 读回数据后再排一遍定时通知：新加/删除的角色都要跟着更新

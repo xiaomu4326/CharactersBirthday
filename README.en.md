@@ -188,6 +188,8 @@ Open **Settings** → **Character settings** → **Delete character**, type a ke
 - **Desktop**: the key is removed from both `characters_birthday_data.json` and `characters_name.json`. This cannot be undone from the app (git can still restore the file).
 - **APK**: characters added in-app are removed from device storage; built-in characters live inside the packaged data and cannot be rewritten at runtime, so a tombstone (`deleted_characters`) is recorded instead and they stay hidden after a restart. To restore one, add it back with **＋ Add character** using the same key and fill in the birthday again — the tombstone is cleared automatically.
 
+**When every character is deleted (zero characters)**: the detail card shows "No data" and `--`, the dropdown is empty, the preview keeps only "Preview · Upcoming Top 0 · Click a card to select" and the footer "0 characters…", and the favorite button is disabled. Edit and Manage favorites show "No data"; Delete shows "No characters to delete". You can still create the first character via **＋ Add character** (it is selected and shown on the home screen immediately) or restore the 31 defaults with **Restore initial settings**.
+
 ### Restoring initial settings
 
 Open **Settings** → the red **Restore initial settings** button at the bottom, confirm, and the app returns to its initial state:

@@ -63,6 +63,8 @@ CUSTOM_STORAGE_KEY = "custom_characters"
 DELETED_STORAGE_KEY = "deleted_characters"
 # 内置角色被修改后的覆盖信息：键名 -> {"name", "birthday"}（包内 data.py 改不了）
 EDITED_STORAGE_KEY = "edited_characters"
+# 收藏角色的键名列表（首页置顶显示）
+FAVORITE_STORAGE_KEY = "favorite_characters"
 
 # ---------- 生日提醒（Android AlarmManager 定时通知） ----------
 # 以前只在 App 运行（前台/后台）时才发通知，因为那是 Python 的每秒循环里判断的；
@@ -289,19 +291,30 @@ def _countdown(name):
     return days, hours, minutes, seconds
 
 
-def _all_characters():
-    """返回全部角色英文名列表，按生日临近排序（缺失生日的排最后）。"""
+def _all_characters(favorites=None):
+    """返回全部角色英文名列表：收藏在前，各自按生日临近排序（缺失生日的排最后）。"""
+    favorites = favorites or set()
     items = [(name, _remaining_days(name)) for name in BIRTHDAYS]
-    items.sort(key=lambda item: (item[1] is None, item[1] if item[1] is not None else 0))
+    items.sort(key=lambda item: (
+        0 if item[0] in favorites else 1,
+        item[1] is None,
+        item[1] if item[1] is not None else 0,
+    ))
     return [name for name, _ in items]
 
 
-def _top_characters(limit=5):
-    """按生日剩余天数从近到远排序，返回前 limit 个 (英文名, 剩余天数)。"""
+def _top_characters(limit=5, favorites=None):
+    """主页预览列表：收藏角色全部置顶（收藏内部按生日临近），
+    剩余名额由非收藏里生日最近的补满。
+    """
+    favorites = favorites or set()
     items = [(name, days) for name, days in
              ((n, _remaining_days(n)) for n in BIRTHDAYS) if days is not None]
-    items.sort(key=lambda item: item[1])
-    return items[:limit]
+    fav_items = sorted((item for item in items if item[0] in favorites),
+                       key=lambda item: item[1])
+    other_items = sorted((item for item in items if item[0] not in favorites),
+                         key=lambda item: item[1])
+    return fav_items + other_items[:max(limit - len(fav_items), 0)]
 
 
 def _reminder_datetime(name, occurrence=0, now=None):
@@ -363,6 +376,7 @@ def main(page: ft.Page):
         "custom": {},      # 应用内添加的角色：键名 -> {"name", "birthday"}
         "deleted": set(),  # 已删除的内置角色键名（重启后也不显示）
         "edited": {},      # 修改角色信息后的覆盖值：键名 -> {"name", "birthday"}
+        "favorites": set(),  # 收藏的角色键名（首页置顶）
     }
     state["today_key"] = f"{state['today'].month:02d}-{state['today'].day:02d}"
 
@@ -433,6 +447,11 @@ def main(page: ft.Page):
 
     detail_name = ft.Text("", size=FONT_NAME, weight="bold", color=TEXT)
     detail_caption = ft.Text("", size=FONT_META, color=SUBTEXT)
+    favorite_button = ft.TextButton(
+        content=ft.Text(t("favorite_add"), size=FONT_META, color=SUBTEXT),
+        style=ft.ButtonStyle(padding=ft.Padding(4, 0, 4, 0)),
+        on_click=lambda e: page.run_task(_toggle_favorite, state["selected"]),
+    )
     detail_meta = ft.Text("", size=FONT_META, color=SUBTEXT)
     detail_countdown = ft.Text("--", size=FONT_COUNTDOWN, weight="bold",
                                color=ACCENT, text_align=ft.TextAlign.CENTER)
@@ -445,8 +464,21 @@ def main(page: ft.Page):
                              padding=ft.Padding(0, 4, 0, 4))
 
     # ---------- 交互逻辑 ----------
+    def _refresh_favorite_button():
+        # 刷新详情卡上的收藏按钮：☆ 收藏 / ★ 已收藏
+        en = state["selected"]
+        if en is None:
+            favorite_button.content.value = t("favorite_add")
+            favorite_button.content.color = SUBTEXT
+            return
+        is_fav = en in state["favorites"]
+        favorite_button.content.value = (t("favorite_added") if is_fav
+                                         else t("favorite_add"))
+        favorite_button.content.color = ACCENT_TODAY if is_fav else SUBTEXT
+
     def _refresh_detail():
         # 根据当前选中的角色刷新详情区的名字、生日和秒级倒计时
+        _refresh_favorite_button()
         en = state["selected"]
         if en is None:
             detail_name.value = t("no_data")
@@ -503,9 +535,9 @@ def main(page: ft.Page):
         _refresh_detail()
 
     def _build_cards():
-        # 重建预览卡片：清空旧卡片，按最新剩余天数重新排序 Top5
-        state["all"] = _all_characters()
-        state["top"] = _top_characters(5)
+        # 重建预览卡片：收藏角色全部置顶，其余按剩余天数从近到远补满
+        state["all"] = _all_characters(state["favorites"])
+        state["top"] = _top_characters(5, state["favorites"])
         state["top_count"] = len(state["top"])
 
         dropdown.options = [
@@ -531,9 +563,12 @@ def main(page: ft.Page):
                 border_radius=14,
             )
 
+            display_name = NAMES.get(en, en)
+            if en in state["favorites"]:
+                display_name = f"★ {display_name}"
             name_block = ft.Column(
                 [
-                    ft.Text(NAMES.get(en, en), size=FONT_NAME, weight="bold",
+                    ft.Text(display_name, size=FONT_NAME, weight="bold",
                             color=TEXT),
                     ft.Text(f"{BIRTHDAYS.get(en, '')} · {en}", size=FONT_META,
                             color=SUBTEXT),
@@ -590,8 +625,12 @@ def main(page: ft.Page):
         _refresh_clock()
         select_label.value = t("select_character")
         detail_caption.value = t("until_next_birthday")
-        section.value = t("preview_title", top=state["top_count"])
-        footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
+        if state["favorites"] & set(state["all"]):
+            section.value = t("preview_title_pinned", top=state["top_count"])
+            footer.value = t("total_count_pinned", n=len(state["all"]), top=state["top_count"])
+        else:
+            section.value = t("preview_title", top=state["top_count"])
+            footer.value = t("total_count", n=len(state["all"]), top=state["top_count"])
         settings_button.content.value = t("settings")
         # 开发者模式控制条上的文案
         dev_title.value = t("dev_title")
@@ -984,6 +1023,31 @@ def main(page: ft.Page):
         except Exception:
             pass
 
+    async def _toggle_favorite(en):
+        # 收藏 / 取消收藏：写入本地存储后重排主页（收藏置顶）
+        if en is None or en not in BIRTHDAYS:
+            return
+        new_favorites = set(state["favorites"])
+        if en in new_favorites:
+            new_favorites.discard(en)
+        else:
+            new_favorites.add(en)
+        storage = _storage(page)
+        if storage is None:
+            _show_result_dialog(False, t("err_save_failed", error="storage unavailable"))
+            return
+        try:
+            await storage.set(FAVORITE_STORAGE_KEY,
+                              json.dumps(sorted(new_favorites), ensure_ascii=False))
+        except Exception as exc:
+            _show_result_dialog(False, t("err_save_failed", error=str(exc)))
+            return
+        state["favorites"] = new_favorites
+        _build_cards()
+        _apply_lang()
+        _select(en)
+        page.update()
+
     def _show_result_dialog(success, message):
         # 角色数据操作结束后的统一弹窗：无论成功还是失败都提示
         title = t("op_success_title") if success else t("op_fail_title")
@@ -1175,6 +1239,7 @@ def main(page: ft.Page):
         new_custom = dict(state["custom"])
         new_deleted = set(state["deleted"])
         new_edited = dict(state["edited"])
+        new_favorites = set(state["favorites"]) - {en}   # 删除角色时一并取消收藏
         new_edited.pop(en, None)    # 同时清掉这个角色的编辑覆盖
         if en in new_custom:
             new_custom.pop(en)      # 应用内添加的角色：直接从自定义里去掉
@@ -1200,6 +1265,10 @@ def main(page: ft.Page):
                 EDITED_STORAGE_KEY,
                 json.dumps(new_edited, ensure_ascii=False),
             )
+            await storage.set(
+                FAVORITE_STORAGE_KEY,
+                json.dumps(sorted(new_favorites), ensure_ascii=False),
+            )
         except Exception as exc:
             page.pop_dialog()
             _show_result_dialog(False, t("err_delete_failed", error=str(exc)))
@@ -1208,6 +1277,7 @@ def main(page: ft.Page):
         state["custom"] = new_custom
         state["deleted"] = new_deleted
         state["edited"] = new_edited
+        state["favorites"] = new_favorites
         BIRTHDAYS.pop(en, None)
         NAMES.pop(en, None)
         page.pop_dialog()
@@ -1236,6 +1306,7 @@ def main(page: ft.Page):
         raw = None
         raw_deleted = None
         raw_edited = None
+        raw_favorites = None
         if storage is not None:
             try:
                 raw = await storage.get(CUSTOM_STORAGE_KEY)
@@ -1249,6 +1320,10 @@ def main(page: ft.Page):
                 raw_edited = await storage.get(EDITED_STORAGE_KEY)
             except Exception:
                 raw_edited = None
+            try:
+                raw_favorites = await storage.get(FAVORITE_STORAGE_KEY)
+            except Exception:
+                raw_favorites = None
         if raw:
             try:
                 stored = json.loads(raw)
@@ -1296,6 +1371,18 @@ def main(page: ft.Page):
                     state["edited"][key] = {"name": display, "birthday": birthday}
                     BIRTHDAYS[key] = birthday
                     NAMES[key] = display
+                    changed = True
+        if raw_favorites:
+            # 读回收藏的角色（只保留仍存在的角色；已删除/墓碑角色自动忽略）
+            try:
+                stored_favorites = json.loads(raw_favorites)
+            except (TypeError, ValueError):
+                stored_favorites = []
+            if isinstance(stored_favorites, list):
+                valid_favorites = {key for key in stored_favorites
+                                   if isinstance(key, str) and key in BIRTHDAYS}
+                if valid_favorites - state["favorites"]:
+                    state["favorites"] |= valid_favorites
                     changed = True
         if changed:
             _build_cards()
@@ -1513,7 +1600,14 @@ def main(page: ft.Page):
         content=ft.Column(
             [
                 ft.Row(
-                    [detail_name, detail_caption],
+                    [
+                        detail_name,
+                        ft.Row(
+                            [favorite_button, detail_caption],
+                            spacing=4,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                    ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
                 detail_meta,

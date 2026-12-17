@@ -51,19 +51,30 @@ def _normalize_birthday(text):
     return f"{month:02d}-{day:02d}"
 
 
-def _top_characters(limit=5):
-    """按生日剩余天数从近到远排序，返回前 limit 个 (英文名, 剩余天数)。"""
+def _top_characters(limit=5, favorites=None):
+    """主页预览卡片列表：收藏角色全部置顶（收藏内部按生日临近），
+    剩余名额由非收藏里生日最近的补满。
+    """
+    favorites = favorites or set()
     remaining = remainDays.get_all_characters_remaining_days()
     items = [(name, days) for name, days in remaining.items() if days is not None]
-    items.sort(key=lambda item: item[1])
-    return items[:limit]
+    fav_items = sorted((item for item in items if item[0] in favorites),
+                       key=lambda item: item[1])
+    other_items = sorted((item for item in items if item[0] not in favorites),
+                         key=lambda item: item[1])
+    return fav_items + other_items[:max(limit - len(fav_items), 0)]
 
 
-def _all_characters():
-    """返回全部角色英文名列表，按生日临近排序（缺失生日的排最后）。"""
+def _all_characters(favorites=None):
+    """返回全部角色英文名列表：收藏在前，各自按生日临近排序（缺失生日的排最后）。"""
+    favorites = favorites or set()
     remaining = remainDays.get_all_characters_remaining_days()
     items = [(name, days) for name, days in remaining.items()]
-    items.sort(key=lambda item: (item[1] is None, item[1] if item[1] is not None else 0))
+    items.sort(key=lambda item: (
+        0 if item[0] in favorites else 1,
+        item[1] is None,
+        item[1] if item[1] is not None else 0,
+    ))
     return [name for name, _ in items]
 
 
@@ -122,12 +133,16 @@ def build_window():
     root.option_add("*TCombobox*Listbox.selectBackground", theme.RANK_BG)
     root.option_add("*TCombobox*Listbox.selectForeground", theme.TEXT)
 
-    # 读取角色数据：日文名、最近生日 Top5、以及全部角色列表
+    # 收藏角色的键名集合（data/favorites.json；只保留仍存在于数据里的键）
+    favorites = {key for key in fileOperations.read_favorites()
+                 if key in fileOperations.read_all_characters_birthday()}
+
+    # 读取角色数据：日文名、主页卡片列表、以及全部角色列表
     names = fileOperations.read_all_characters_names()
-    characters = _top_characters(5)
-    all_characters = _all_characters()
+    characters = _top_characters(5, favorites)
+    all_characters = _all_characters(favorites)
     top_count = len(characters)
-    # 当前选中的角色（默认最近生日的角色）；下方两个容器用于记录卡片与徽章控件
+    # 当前选中的角色（默认显示列表的第一位：有收藏时为最近生日的收藏角色）
     selected = {"en": characters[0][0] if characters else None}
     card_refs = {}
     card_badges = []
@@ -146,6 +161,7 @@ def build_window():
 
     def _refresh_detail():
         # 根据当前选中的角色刷新详情区的名字、生日和秒级倒计时
+        _refresh_favorite_button()
         en_name = selected["en"]
         if en_name is None:
             detail_name.config(text=t("no_data"))
@@ -235,8 +251,12 @@ def build_window():
         _refresh_clock()
         select_label.config(text=t("select_character"))
         detail_caption.config(text=t("until_next_birthday"))
-        section.config(text=t("preview_title", top=top_count))
-        footer.config(text=t("total_count", n=len(all_characters), top=top_count))
+        if favorites & set(all_characters):
+            section.config(text=t("preview_title_pinned", top=top_count))
+            footer.config(text=t("total_count_pinned", n=len(all_characters), top=top_count))
+        else:
+            section.config(text=t("preview_title", top=top_count))
+            footer.config(text=t("total_count", n=len(all_characters), top=top_count))
         settings_button.config(text=t("settings"))
         # 开发者模式控制条上的文案
         dev_title_label.config(text=t("dev_title"))
@@ -249,6 +269,39 @@ def build_window():
         # 在设置 → 语言设置里选定语言后，刷新整个界面
         translator.set_lang(lang)
         _apply_lang()
+
+    def _refresh_favorite_button():
+        # 刷新详情卡上的收藏按钮：☆ 收藏 / ★ 已收藏
+        en = selected["en"]
+        if en is None:
+            fav_button.config(text=t("favorite_add"), fg=theme.SUBTEXT, state="disabled")
+            return
+        is_fav = en in favorites
+        fav_button.config(text=t("favorite_added") if is_fav else t("favorite_add"),
+                          fg=(theme.ACCENT_TODAY if is_fav else theme.SUBTEXT),
+                          state="normal")
+
+    def _toggle_favorite():
+        # 收藏 / 取消收藏当前选中的角色，写入本地文件并立即重排主页卡片
+        en = selected["en"]
+        if en is None or en not in all_characters:
+            return
+        previous = set(favorites)
+        if en in favorites:
+            favorites.discard(en)
+        else:
+            favorites.add(en)
+        try:
+            fileOperations.write_favorites(favorites)
+        except OSError as exc:
+            favorites.clear()
+            favorites.update(previous)
+            messagebox.showerror(t("op_fail_title"),
+                                 t("err_save_failed", error=exc))
+            return
+        _build_cards()
+        _apply_lang()
+        _select(en)
 
     # ---------- 设置：添加 / 删除角色 ----------
     def _open_settings():
@@ -773,6 +826,12 @@ def build_window():
     detail_caption = tk.Label(top, bg=theme.CARD_BG, fg=theme.SUBTEXT,
                               font=theme.FONT_META, anchor="e")
     detail_caption.pack(side="right")
+    fav_button = tk.Button(top, command=_toggle_favorite, bg=theme.CARD_BG,
+                           fg=theme.SUBTEXT, activebackground=theme.CARD_BG,
+                           activeforeground=theme.ACCENT_TODAY,
+                           relief="flat", bd=0, font=theme.FONT_META,
+                           cursor="hand2", padx=4, pady=0)
+    fav_button.pack(side="right", padx=(0, 8))
 
     detail_meta = tk.Label(detail, bg=theme.CARD_BG, fg=theme.SUBTEXT,
                            font=theme.FONT_META, anchor="w")
@@ -836,8 +895,8 @@ def build_window():
         card_refs.clear()
         card_badges.clear()
 
-        characters = _top_characters(5)
-        all_characters = _all_characters()
+        characters = _top_characters(5, favorites)
+        all_characters = _all_characters(favorites)
         top_count = len(characters)
 
         combobox.config(
@@ -871,6 +930,8 @@ def build_window():
             name_block.pack(side="left", fill="x", expand=True, pady=10)
 
             ja_name = names.get(en_name, en_name)
+            if en_name in favorites:
+                ja_name = f"★ {ja_name}"
             tk.Label(name_block, text=ja_name, bg=theme.CARD_BG, fg=theme.TEXT,
                      font=theme.FONT_NAME, anchor="w").pack(anchor="w")
 
@@ -889,6 +950,9 @@ def build_window():
         """重新从 data 读取角色数据并重建界面；新增/删除角色后调用。"""
         nonlocal names
         names = fileOperations.read_all_characters_names()
+        favorites.clear()
+        favorites.update(key for key in fileOperations.read_favorites()
+                         if key in fileOperations.read_all_characters_birthday())
         _build_cards()   # 内部会重算 characters / all_characters / top_count，并刷新下拉框
         _apply_lang()    # 刷新日期、统计与徽章文案
         if select_key is not None and select_key in all_characters:

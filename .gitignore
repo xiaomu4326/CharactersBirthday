@@ -35,5 +35,8 @@ apk/keys/
 # 写入数据时的原子替换临时文件
 data/.tmp-*
 
+# 桌面版的本地收藏（用户偏好，不入库）
+data/favorites.json
+
 # 本地构建临时目录（build_apk_signed.ps1 等使用）
 /.buildtmp/

@@ -61,6 +61,26 @@ def _write_json(relative_path, data):
         raise
 
 
+def read_favorites():
+    """读取收藏角色的键名集合（data/favorites.json）。
+
+    文件不存在或内容损坏时视为空集；返回 set[str]。
+    """
+    try:
+        with open(_data_file("favorites.json"), "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(data, list):
+        return set()
+    return {item for item in data if isinstance(item, str)}
+
+
+def write_favorites(favorites):
+    """把收藏角色的键名集合写回 data/favorites.json（原子写入、排序、去重）。"""
+    _write_json("favorites.json", sorted(set(favorites)))
+
+
 def character_exists(character_name):
     """判断 data 中是否已有该键名。"""
     return character_name in read_all_characters_birthday()
@@ -136,6 +156,13 @@ def update_character(original_key, new_key, display_name, birthday):
     names[new_key] = display_name
     _write_json("characters_birthday_data.json", birthdays)
     _write_json("characters_name.json", names)
+    if new_key != original_key:
+        # 改键名时收藏记录跟着走
+        favorites = read_favorites()
+        if original_key in favorites:
+            favorites.discard(original_key)
+            favorites.add(new_key)
+            write_favorites(favorites)
     return new_key, display_name, birthday
 
 
@@ -161,6 +188,10 @@ def remove_character(character_name):
     names.pop(character_name, None)
     _write_json("characters_birthday_data.json", birthdays)
     _write_json("characters_name.json", names)
+    favorites = read_favorites()
+    if character_name in favorites:
+        favorites.discard(character_name)
+        write_favorites(favorites)
     return True
 
 """if __name__ == "__main__":

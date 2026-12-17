@@ -120,6 +120,10 @@ flet build apk . --arch arm64-v8a --yes --skip-flutter-doctor
 签名，装到已安装正式签名的手机上会报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。
 
 - 发布构建：`pwsh -File build_apk_signed.ps1 -KeystoreInfo "<keystore 说明文件.txt>"`  
-  脚本从说明文件里读 store 口令，设置 `FLET_ANDROID_SIGNING_KEY_*` 四个环境变量，
-  构建后自动用 `apksigner` 校验证书。
+  脚本从说明文件里读 store 口令，设置 `FLET_ANDROID_SIGNING_KEY_*` 四个环境变量，构建后自动用 `apksigner` 校验证书。
+- 发布脚本默认**依次构建 `arm64-v8a` 与 `x86_64` 两个架构**（每次都带正式签名），把产物按架构区分命名并复制到仓库根的 `dist/`：
+  - `dist/CharactersBirthday-v<版本>-arm64-v8a.apk` —— Android 真机（64 位 ARM）
+  - `dist/CharactersBirthday-v<版本>-x86_64.apk` —— x86_64 模拟器 / Intel 设备
+  - 只构建单个架构可加 `-Arch x86_64` 或 `-Arch arm64-v8a`；`-DryRun` 只校验参数不构建；`-OutDir` 可改输出目录。
+  - 每次发版两个 APK 都要上传 Release，文件名保留架构后缀；版本号取 `apk/pyproject.toml` 的 `project.version`。
 - `build_apk.bat`：不带签名的快速构建（debug 签名），只适合模拟器或全新安装的设备。

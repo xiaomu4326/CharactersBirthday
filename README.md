@@ -103,6 +103,13 @@ flet build apk . --arch arm64-v8a --yes --skip-flutter-doctor
 pwsh -File apk/build_apk_signed.ps1 -KeystoreInfo "<你的 charactersbirthday-keystore-info.txt>"
 ```
 
+脚本默认依次构建 **arm64-v8a**（大多数 Android 真机）与 **x86_64**（x86_64 模拟器 / Intel 设备）两个架构，产物按架构区分命名并复制到 `dist/`：
+
+- `CharactersBirthday-v<版本>-arm64-v8a.apk`
+- `CharactersBirthday-v<版本>-x86_64.apk`
+
+发布时两个 APK 都作为独立附件上传，文件名里的架构后缀不要省略或混用。只构建单个架构可加 `-Arch x86_64`（或 `-Arch arm64-v8a`）；`-DryRun` 只校验口令、版本与参数，不执行构建。
+
 同一目录下的 `build_apk.bat` 只做不带签名的快速构建（debug 签名），仅适合在模拟器或全新安装的设备上试跑。
 
 详见 [apk/README.md](apk/README.md)。

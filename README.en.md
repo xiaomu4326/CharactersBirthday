@@ -103,6 +103,13 @@ This must be run **inside `apk/`** (`tool.flet.template.url = "flet-template"` i
 pwsh -File apk/build_apk_signed.ps1 -KeystoreInfo "<your charactersbirthday-keystore-info.txt>"
 ```
 
+By default the script builds **both** ABIs in turn — **arm64-v8a** (most Android phones) and **x86_64** (x86_64 emulators / Intel devices) — and copies the distinctly named artifacts into `dist/`:
+
+- `CharactersBirthday-v<version>-arm64-v8a.apk`
+- `CharactersBirthday-v<version>-x86_64.apk`
+
+Publish both APKs as separate release assets, keeping the architecture suffix in each filename. Pass `-Arch x86_64` (or `-Arch arm64-v8a`) to build a single ABI, or `-DryRun` to validate the passwords, version and arguments without building.
+
 `build_apk.bat` in the same folder is an unsigned (debug) quick build, only meant for emulators or fresh installs.
 
 See [apk/README.md](apk/README.md) for details.

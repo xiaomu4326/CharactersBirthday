@@ -12,7 +12,7 @@
     "date_format": "{year}年{month}月{day}日 {hour:02d}:{minute:02d}:{second:02d}",
     "add_character": "添加角色",
     "edit_character": "修改角色信息",
-    "edit_pick": "选择要修改的角色",
+    "edit_pick": "搜索要修改的角色（键名或名称）",
     "field_key": "键名",
     "field_name": "角色名",
     "field_birthday": "生日",
@@ -44,7 +44,7 @@
     "favorite_none": "还没有收藏角色",
     "favorite_remove": "取消收藏",
     "favorite_add_section": "添加收藏",
-    "favorite_pick": "选择要添加的角色",
+    "favorite_pick": "搜索要添加的角色（键名或名称）",
     "favorite_all_added": "所有角色都已经在收藏里了",
     "favorite_select_first": "请先在列表中选择一位收藏角色",
     "developer_mode": "开发者模式",
@@ -74,6 +74,11 @@
     "license_text": "代码 MIT · 角色数据 CC0 1.0",
     "ai_note": "本应用由 AI 生成 · 模型：DeepSeek Flash（deepseek-flash）",
     "no_such_date": "无对应日期",
-    "delete_pick": "选择要删除的角色",
-    "no_characters": "没有可删除的角色"
+    "delete_pick": "搜索要删除的角色（键名或名称）",
+    "no_characters": "没有可删除的角色",
+    "search_placeholder": "输入键名或名称…",
+    "search_selected": "已选择：{name} · {key}",
+    "search_no_match": "没有找到匹配的角色",
+    "search_results": "找到 {n} 位角色，点击选择",
+    "search_not_selected": "未选择角色"
 }

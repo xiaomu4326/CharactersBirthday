@@ -11,6 +11,7 @@ import asyncio
 import calendar
 import json
 import re
+import unicodedata
 import zlib
 from datetime import date, datetime, timedelta
 
@@ -319,6 +320,21 @@ def _favorite_characters(favorites=None):
              if name in favorites and days is not None]
     items.sort(key=lambda item: item[1])
     return items
+
+
+def _search_norm(text):
+    """搜索用规范化：全角半角统一、大小写不敏感、去掉长音符号等组合字符。"""
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).casefold().strip()
+
+
+def _search_characters(query, keys, names):
+    """按键名或显示名称搜索角色，返回匹配的键名列表（保留 keys 的顺序）。"""
+    q = _search_norm(query)
+    if not q:
+        return []
+    return [en for en in keys
+            if q in _search_norm(en) or q in _search_norm(names.get(en, en))]
 
 
 def _reminder_datetime(name, occurrence=0, now=None):
@@ -759,6 +775,87 @@ def main(page: ft.Page):
             on_click=on_click,
         )
 
+    def _make_character_search(candidates, initial_key, label_text, on_choose=None):
+        """搜索式角色选择器：输入键名或显示名称实时筛选，点结果选中。
+
+        返回 (controls, get_selected, refresh)：
+        - controls: [搜索框, 匹配结果列表, 已选择提示]
+        - get_selected(): 当前选中的键名（没有候选时为 None）
+        - refresh(keys, select_key=None): 候选变化后重建（删除 / 改名后），并清空搜索
+        """
+        pool = {"keys": list(candidates)}
+        chosen = {"key": initial_key if initial_key in pool["keys"] else (
+            pool["keys"][0] if pool["keys"] else None)}
+
+        def _selected_text(en):
+            if en is None:
+                return t("search_not_selected")
+            return t("search_selected", name=NAMES.get(en, en), key=en)
+
+        selected_text = ft.Text(_selected_text(chosen["key"]), size=FONT_META,
+                                color=ACCENT)
+        results_column = ft.Column(spacing=4)
+
+        def _choose(en):
+            chosen["key"] = en
+            selected_text.value = _selected_text(en)
+            search_field.value = ""
+            results_column.controls.clear()
+            if on_choose is not None:
+                on_choose(en)
+            page.update()
+
+        def _on_search_change(e):
+            query = (e.control.value or "") if e is not None else (search_field.value or "")
+            results_column.controls.clear()
+            if query.strip():
+                found = _search_characters(query, pool["keys"], NAMES)
+                if found:
+                    results_column.controls.append(ft.Text(
+                        t("search_results", n=len(found)), size=FONT_META,
+                        color=SUBTEXT))
+                    for en in found:
+                        results_column.controls.append(ft.Container(
+                            content=ft.Text(f"{NAMES.get(en, en)} · {en}",
+                                            size=FONT_SUB, color=TEXT),
+                            bgcolor=CARD_BG,
+                            border=_border(1, CARD_BORDER),
+                            border_radius=6,
+                            padding=ft.Padding(12, 8, 12, 8),
+                            on_click=lambda e, k=en: _choose(k),
+                        ))
+                else:
+                    results_column.controls.append(ft.Text(
+                        t("search_no_match"), size=FONT_META, color=SUBTEXT))
+            page.update()
+
+        search_field = ft.TextField(
+            label=label_text,
+            hint_text=t("search_placeholder"),
+            text_size=FONT_SUB,
+            color=TEXT,
+            border_color=CARD_BORDER,
+            filled=True,
+            fill_color=CARD_BG,
+            on_change=_on_search_change,
+        )
+
+        def refresh(keys, select_key=None):
+            pool["keys"] = list(keys)
+            if select_key in pool["keys"]:
+                chosen["key"] = select_key
+            elif chosen["key"] in pool["keys"]:
+                pass
+            else:
+                chosen["key"] = pool["keys"][0] if pool["keys"] else None
+            selected_text.value = _selected_text(chosen["key"])
+            search_field.value = ""
+            results_column.controls.clear()
+            return chosen["key"]
+
+        refresh(candidates, initial_key)
+        return [search_field, results_column, selected_text], (lambda: chosen["key"]), refresh
+
     def _open_settings(view="menu"):
         # 设置：菜单 / 添加 / 删除 / 关于，各自压一层整页
         _push_page(_settings_view(view))
@@ -856,25 +953,13 @@ def main(page: ft.Page):
             non_favorites = [en for en in _all_characters()
                              if en not in state["favorites"]]
             if non_favorites:
-                add_pick = {"en": non_favorites[0]}
-                add_dropdown = ft.Dropdown(
-                    options=[
-                        ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
-                        for en in non_favorites
-                    ],
-                    value=non_favorites[0],
-                    label=t("favorite_pick"),
-                    text_size=FONT_SUB,
-                    fill_color=CARD_BG,
-                    border_color=CARD_BORDER,
-                    color=TEXT,
-                    on_select=lambda e: add_pick.__setitem__("en", e.control.value),
-                )
+                add_search_controls, get_add_selected, _refresh_add_search = _make_character_search(
+                    non_favorites, non_favorites[0], t("favorite_pick"))
 
                 def _add_from_manage(e):
-                    page.run_task(_manage_toggle, add_pick["en"], True)
+                    page.run_task(_manage_toggle, get_add_selected(), True)
 
-                controls.append(add_dropdown)
+                controls.extend(add_search_controls)
                 controls.append(_settings_entry(t("favorite_add"), ACCENT,
                                                 _add_from_manage))
             else:
@@ -978,19 +1063,17 @@ def main(page: ft.Page):
             initial = state["selected"] if state["selected"] in state["all"] else (
                 state["all"][0] if state["all"] else None
             )
-            edit_dropdown = ft.Dropdown(
-                label=t("edit_pick"),
-                options=[
-                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
-                    for en in state["all"]
-                ],
-                value=initial,
-                text_size=FONT_SUB,
-                fill_color=CARD_BG,
-                border_color=CARD_BORDER,
-                color=TEXT,
-                menu_height=_dropdown_menu_height(),
-                enable_filter=True,
+
+            def _fill_edit_fields(en):
+                # 把选中角色的当前信息填进输入框
+                key_field.value = en or ""
+                name_field.value = NAMES.get(en, en) if en else ""
+                birthday_field.value = BIRTHDAYS.get(en, "") if en else ""
+                error_text.value = ""
+
+            edit_search_controls, get_edit_selected, refresh_edit_search = _make_character_search(
+                state["all"], initial, t("edit_pick"),
+                on_choose=lambda en: _fill_edit_fields(en),
             )
             key_field = ft.TextField(label=t("field_key"), text_size=FONT_SUB,
                                      color=TEXT, border_color=CARD_BORDER,
@@ -1006,26 +1089,15 @@ def main(page: ft.Page):
                                           hint_text=t("hint_birthday_format"))
             error_text = ft.Text("", size=FONT_META, color=ERROR)
 
-            def _fill_edit_fields(en):
-                # 把选中角色的当前信息填进输入框
-                key_field.value = en or ""
-                name_field.value = NAMES.get(en, en) if en else ""
-                birthday_field.value = BIRTHDAYS.get(en, "") if en else ""
-                error_text.value = ""
-
-            _fill_edit_fields(initial)
+            _fill_edit_fields(get_edit_selected())
 
             def _after_edit(new_key):
                 # 保存成功：重建候选并回填修改后的信息，留在编辑页
-                edit_dropdown.options = [
-                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
-                    for en in state["all"]
-                ]
-                edit_dropdown.value = new_key
+                refresh_edit_search(state["all"], new_key)
                 _fill_edit_fields(new_key)
 
             def _save_edit(e):
-                original = edit_dropdown.value
+                original = get_edit_selected()
                 if not original or original not in BIRTHDAYS:
                     error_text.value = t("err_no_selection")
                     page.update()
@@ -1033,11 +1105,9 @@ def main(page: ft.Page):
                 page.run_task(_commit_edit, original, key_field, name_field,
                               birthday_field, error_text, _after_edit)
 
-            edit_dropdown.on_select = lambda e: _fill_edit_fields(e.control.value)
             return _page(
                 f"{t('settings')} · {t('edit_character')}",
-                [
-                    edit_dropdown,
+                edit_search_controls + [
                     key_field,
                     name_field,
                     birthday_field,
@@ -1048,35 +1118,25 @@ def main(page: ft.Page):
             )
 
         if view == "delete":
-            delete_dropdown = ft.Dropdown(
-                label=t("delete_pick"),
-                options=[
-                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
-                    for en in state["all"]
-                ],
-                value=state["selected"],
-                text_size=FONT_SUB,
-                fill_color=CARD_BG,
-                border_color=CARD_BORDER,
-                color=TEXT,
-                menu_height=_dropdown_menu_height(),
-                enable_filter=True,
-            )
             delete_error = ft.Text("", size=FONT_META, color=ERROR)
+            initial = state["selected"] if state["selected"] in state["all"] else (
+                state["all"][0] if state["all"] else None)
+            delete_search_controls, get_delete_selected, refresh_delete_search = _make_character_search(
+                state["all"], initial, t("delete_pick"),
+                on_choose=lambda en: setattr(delete_error, "value", ""),
+            )
+            delete_error.value = "" if state["all"] else t("no_characters")
 
             def _refresh_delete_options():
                 # 删除成功后重建候选，停留在删除页
-                current = delete_dropdown.value
-                delete_dropdown.options = [
-                    ft.dropdown.Option(key=en, text=f"{NAMES.get(en, en)} · {en}")
-                    for en in state["all"]
-                ]
-                if current not in state["all"]:
-                    delete_dropdown.value = state["all"][0] if state["all"] else None
+                current = get_delete_selected()
+                key = current if current in state["all"] else (
+                    state["all"][0] if state["all"] else None)
+                refresh_delete_search(state["all"], key)
                 delete_error.value = "" if state["all"] else t("no_characters")
 
             def _delete(e):
-                en = delete_dropdown.value
+                en = get_delete_selected()
                 if not en or en not in BIRTHDAYS:
                     delete_error.value = t("err_no_selection")
                     page.update()
@@ -1086,8 +1146,7 @@ def main(page: ft.Page):
 
             return _page(
                 f"{t('settings')} · {t('delete_character')}",
-                [
-                    delete_dropdown,
+                delete_search_controls + [
                     delete_error,
                     _action_button(t("btn_delete"), _delete, ERROR),
                 ],

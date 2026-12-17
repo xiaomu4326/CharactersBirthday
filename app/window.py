@@ -1,6 +1,7 @@
 import os
 import calendar
 import re
+import unicodedata
 import tkinter as tk
 import tkinter.ttk as ttk
 import webbrowser
@@ -80,6 +81,21 @@ def _all_characters(favorites=None):
         item[1] if item[1] is not None else 0,
     ))
     return [name for name, _ in items]
+
+
+def _search_norm(text):
+    """搜索用规范化：全角半角统一、大小写不敏感、去掉长音符号等组合字符。"""
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).casefold().strip()
+
+
+def _search_characters(query, keys, names):
+    """按键名或显示名称搜索角色，返回匹配的键名列表（保留 keys 的顺序）。"""
+    q = _search_norm(query)
+    if not q:
+        return []
+    return [en for en in keys
+            if q in _search_norm(en) or q in _search_norm(names.get(en, en))]
 
 
 def _bind_click(widget, callback):
@@ -422,6 +438,116 @@ def build_window():
             else:
                 messagebox.showerror(title, message, parent=dialog)
 
+        # ---------- 搜索式角色选择器（设置内选择角色用） ----------
+        def _character_search_picker(candidates, initial_key, on_choose=None):
+            """在 content 当前位置放一个搜索选择器：输入键名或名称实时筛选，
+            点选结果或按回车确定角色。返回 (get_selected, refresh)。
+            refresh(keys, select_key=None) 在候选变化后重建（如删除/改名后）。
+            """
+            pool = {"keys": list(candidates)}
+            chosen = {"key": None}
+            matches = {"keys": []}
+
+            search_var = tk.StringVar()
+            search_entry = tk.Entry(
+                content, textvariable=search_var, font=theme.FONT_SUB,
+                bg=theme.CARD_BG, fg=theme.TEXT, relief="flat", width=28,
+                highlightthickness=1, highlightbackground=theme.CARD_BORDER,
+                highlightcolor=theme.ACCENT, insertbackground=theme.TEXT,
+            )
+            search_entry.pack(fill="x", ipady=5, pady=(4, 0))
+
+            results_frame = tk.Frame(content, bg=theme.BG)
+            result_list = tk.Frame(results_frame, bg=theme.BG)
+            result_listbox = tk.Listbox(
+                result_list, height=4, font=theme.FONT_SUB, bg=theme.CARD_BG,
+                fg=theme.TEXT, selectbackground=theme.RANK_BG,
+                selectforeground=theme.TEXT, relief="flat", highlightthickness=1,
+                highlightbackground=theme.CARD_BORDER, activestyle="none",
+                exportselection=False,
+            )
+            result_scroll = tk.Scrollbar(result_list, orient="vertical",
+                                         command=result_listbox.yview)
+            result_listbox.configure(yscrollcommand=result_scroll.set)
+            result_scroll.pack(side="right", fill="y")
+            result_listbox.pack(side="left", fill="both", expand=True)
+            no_match_label = tk.Label(results_frame, text=t("search_no_match"),
+                                      bg=theme.BG, fg=theme.SUBTEXT,
+                                      font=theme.FONT_META, anchor="w")
+
+            selected_label = tk.Label(content, bg=theme.BG, fg=theme.ACCENT,
+                                      font=theme.FONT_META, anchor="w",
+                                      justify="left", wraplength=260)
+            selected_label.pack(fill="x", pady=(4, 0))
+
+            def _selected_text(en):
+                if en is None:
+                    return t("search_not_selected")
+                return t("search_selected", name=names.get(en, en), key=en)
+
+            def _choose(en):
+                chosen["key"] = en
+                selected_label.config(text=_selected_text(en))
+                search_var.set("")
+                if on_choose is not None:
+                    on_choose(en)
+
+            def _on_listbox_select(_event=None):
+                picked = result_listbox.curselection()
+                if picked:
+                    idx = picked[0]
+                    if 0 <= idx < len(matches["keys"]):
+                        _choose(matches["keys"][idx])
+
+            result_listbox.bind("<<ListboxSelect>>", _on_listbox_select)
+
+            def _update_results(*_args):
+                query = search_var.get().strip()
+                if not query:
+                    matches["keys"] = []
+                    results_frame.pack_forget()
+                    return
+                found = _search_characters(query, pool["keys"], names)
+                matches["keys"] = found
+                result_listbox.delete(0, "end")
+                if found:
+                    no_match_label.pack_forget()
+                    for en in found:
+                        result_listbox.insert("end", f"{names.get(en, en)} · {en}")
+                    result_listbox.config(height=min(len(found), 5))
+                    result_listbox.selection_clear(0, "end")
+                    result_list.pack(fill="x")
+                else:
+                    result_list.pack_forget()
+                    no_match_label.pack(fill="x")
+                results_frame.pack(fill="x", pady=(4, 0), after=search_entry)
+
+            search_var.trace_add("write", _update_results)
+
+            def _on_search_return(_event=None):
+                if matches["keys"]:
+                    _choose(matches["keys"][0])
+                return "break"
+
+            search_entry.bind("<Return>", _on_search_return)
+
+            def _refresh(keys, select_key=None):
+                pool["keys"] = list(keys)
+                if select_key in pool["keys"]:
+                    chosen["key"] = select_key
+                elif chosen["key"] in pool["keys"]:
+                    pass
+                else:
+                    chosen["key"] = pool["keys"][0] if pool["keys"] else None
+                selected_label.config(text=_selected_text(chosen["key"]))
+                matches["keys"] = []
+                search_var.set("")
+                results_frame.pack_forget()
+                return chosen["key"]
+
+            _refresh(candidates, initial_key)
+            return (lambda: chosen["key"]), _refresh
+
         # ---------- 设置菜单：角色设置 / 语言设置 / 关于 ----------
         def _render_menu():
             view["name"] = "menu"
@@ -511,18 +637,14 @@ def build_window():
             non_favorites = [en for en in all_characters if en not in favorites]
             if non_favorites:
                 _hint(t("favorite_pick"))
-                add_combo = ttk.Combobox(content, state="readonly",
-                                         font=theme.FONT_SUB)
-                add_combo.config(
-                    values=[f"{names.get(en, en)} · {en}" for en in non_favorites])
-                add_combo.current(0)
-                add_combo.pack(fill="x", pady=(4, 0))
+                get_add_selected, _refresh_add_search = _character_search_picker(
+                    non_favorites, non_favorites[0])
 
                 def _add_selected():
-                    idx = add_combo.current()
-                    if idx < 0 or idx >= len(non_favorites):
+                    en = get_add_selected()
+                    if en is None or en not in non_favorites:
                         return
-                    if _set_favorite(non_favorites[idx], True):
+                    if _set_favorite(en, True):
                         _render_favorites()
 
                 add_row = tk.Frame(content, bg=theme.BG)
@@ -657,13 +779,17 @@ def build_window():
             heading.config(text=f"{t('settings')} · {t('edit_character')}")
 
             _hint(t("edit_pick"))
-            edit_combo = ttk.Combobox(content, state="readonly", font=theme.FONT_SUB)
-            edit_combo.pack(fill="x", pady=(4, 6))
+            target = {"key": None}
+            get_edit_selected, refresh_edit_search = _character_search_picker(
+                all_characters,
+                selected["en"] if selected["en"] in all_characters else (
+                    all_characters[0] if all_characters else None),
+                lambda en: _on_pick(en),
+            )
             key_entry = _field(t("field_key"))
             name_entry = _field(t("field_name"), t("hint_name_default"))
             birthday_entry = _field(t("field_birthday"), t("hint_birthday_format"))
             edit_error = _error_label()
-            target = {"key": None}
 
             def _fill_fields(en):
                 # 把选中角色的当前信息填进输入框
@@ -676,30 +802,26 @@ def build_window():
                 name_entry.insert(0, names.get(en, en))
                 birthday_entry.insert(0, fileOperations.read_selected_character_birthday(en) or "")
 
-            def _on_pick(event):
-                index = edit_combo.current()
-                if 0 <= index < len(all_characters):
-                    edit_error.config(text="")
-                    _fill_fields(all_characters[index])
+            def _on_pick(en):
+                edit_error.config(text="")
+                _fill_fields(en)
 
             def _refresh_edit_picker(select_key=None):
                 # 重建候选并把选中角色的当前信息填进输入框
-                values = [f"{names.get(en, en)} · {en}" for en in all_characters]
-                edit_combo.config(values=values)
-                if not values:
-                    edit_combo.set("")
+                edit_error.config(text="")
+                if not all_characters:
+                    refresh_edit_search([], None)
                     _fill_fields(None)
                     edit_error.config(text=t("no_characters"))
                     return
-                if select_key is not None and select_key in all_characters:
-                    edit_combo.current(all_characters.index(select_key))
-                elif edit_combo.current() < 0:
-                    fallback = selected["en"] if selected["en"] in all_characters else all_characters[0]
-                    edit_combo.current(all_characters.index(fallback))
-                _fill_fields(all_characters[edit_combo.current()])
-                edit_error.config(text="")
-
-            edit_combo.bind("<<ComboboxSelected>>", _on_pick)
+                if select_key in all_characters:
+                    key = select_key
+                elif target["key"] in all_characters:
+                    key = target["key"]
+                else:
+                    key = selected["en"] if selected["en"] in all_characters else all_characters[0]
+                refresh_edit_search(all_characters, key)
+                _fill_fields(key)
 
             def _commit_edit():
                 original = target["key"]
@@ -756,31 +878,33 @@ def build_window():
             heading.config(text=f"{t('settings')} · {t('delete_character')}")
 
             _hint(t("delete_pick"))
-            delete_combo = ttk.Combobox(content, state="readonly", font=theme.FONT_SUB)
-            delete_combo.pack(fill="x", pady=(4, 0))
+            delete_initial = selected["en"] if selected["en"] in all_characters else (
+                all_characters[0] if all_characters else None)
+            get_delete_selected, refresh_delete_search = _character_search_picker(
+                all_characters, delete_initial)
             delete_error = _error_label()
 
             def _refresh_picker(select_key=None):
                 # 重建候选；角色被删除后调用
-                values = [f"{names.get(en, en)} · {en}" for en in all_characters]
-                delete_combo.config(values=values)
-                if not values:
-                    delete_combo.set("")
+                delete_error.config(text="")
+                if not all_characters:
+                    refresh_delete_search([], None)
                     delete_error.config(text=t("no_characters"))
                     return
-                if select_key is not None and select_key in all_characters:
-                    delete_combo.current(all_characters.index(select_key))
-                elif delete_combo.current() < 0:
-                    delete_combo.current(0)
-                delete_error.config(text="")
+                if select_key in all_characters:
+                    key = select_key
+                elif get_delete_selected() in all_characters:
+                    key = get_delete_selected()
+                else:
+                    key = selected["en"] if selected["en"] in all_characters else all_characters[0]
+                refresh_delete_search(all_characters, key)
 
             def _commit_delete():
-                index = delete_combo.current()
-                if index < 0 or index >= len(all_characters):
+                en = get_delete_selected()
+                if en is None or en not in all_characters:
                     delete_error.config(text=t("err_no_selection"))
                     _notify(False, t("err_no_selection"))
                     return
-                en = all_characters[index]
                 display_name = names.get(en, en)
                 if not messagebox.askyesno(t("delete_character"),
                                            t("delete_confirm", name=display_name),

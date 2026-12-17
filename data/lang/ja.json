@@ -12,7 +12,7 @@
     "date_format": "{year}年{month}月{day}日 {hour:02d}:{minute:02d}:{second:02d}",
     "add_character": "キャラクター追加",
     "edit_character": "キャラクター情報を編集",
-    "edit_pick": "編集するキャラクター",
+    "edit_pick": "編集するキャラクターを検索（キー名または名前）",
     "field_key": "キー",
     "field_name": "表示名",
     "field_birthday": "誕生日",
@@ -44,7 +44,7 @@
     "favorite_none": "お気に入りはまだありません",
     "favorite_remove": "お気に入り解除",
     "favorite_add_section": "お気に入りに追加",
-    "favorite_pick": "追加するキャラクター",
+    "favorite_pick": "追加するキャラクターを検索（キー名または名前）",
     "favorite_all_added": "すべてのキャラクターがお気に入りです",
     "favorite_select_first": "先にリストからお気に入りを選んでください",
     "developer_mode": "開発者モード",
@@ -74,6 +74,11 @@
     "license_text": "コード MIT ／ キャラクターデータ CC0 1.0",
     "ai_note": "このアプリは AI で生成されました · モデル：DeepSeek Flash（deepseek-flash）",
     "no_such_date": "存在しない日付",
-    "delete_pick": "削除するキャラクター",
-    "no_characters": "削除できるキャラクターがいません"
+    "delete_pick": "削除するキャラクターを検索（キー名または名前）",
+    "no_characters": "削除できるキャラクターがいません",
+    "search_placeholder": "キー名または名前を入力…",
+    "search_selected": "選択中：{name} · {key}",
+    "search_no_match": "一致するキャラクターが見つかりません",
+    "search_results": "{n} 人見つかりました。クリックして選択",
+    "search_not_selected": "キャラクターが未選択です"
 }

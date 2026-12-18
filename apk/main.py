@@ -70,6 +70,8 @@ DELETED_STORAGE_KEY = "deleted_characters"
 EDITED_STORAGE_KEY = "edited_characters"
 # 收藏角色的键名列表（首页置顶显示）
 FAVORITE_STORAGE_KEY = "favorite_characters"
+# 界面语言（"zh" / "en" / "ja"）：退出重进后保留；缺失或非法时默认中文
+LANGUAGE_STORAGE_KEY = "app_language"
 
 # ---------- 生日提醒（Android AlarmManager 定时通知） ----------
 # 以前只在 App 运行（前台/后台）时才发通知，因为那是 Python 的每秒循环里判断的；
@@ -719,8 +721,23 @@ def main(page: ft.Page):
         _refresh_badges()
         _refresh_detail()
 
+    language_save_lock = asyncio.Lock()   # 连续切换语言时保证写入顺序
+
+    async def _persist_language(lang):
+        # 把界面语言写入客户端存储（SharedPreferences）；
+        # 写失败不阻止本次切换，只提示退出重进后不会保留
+        storage = _storage(page)
+        if storage is None:
+            _show_result_dialog(False, t("lang_save_failed", error="storage unavailable"))
+            return
+        try:
+            async with language_save_lock:
+                await storage.set(LANGUAGE_STORAGE_KEY, lang)
+        except Exception as exc:
+            _show_result_dialog(False, t("lang_save_failed", error=str(exc)))
+
     def _set_lang(lang):
-        # 在 设置 → 语言设置 里选定语言后切换并刷新界面文案
+        # 在 设置 → 语言设置 里选定语言后切换并刷新界面文案，同时保存选择
         if lang == state["lang"]:
             return
         state["lang"] = lang
@@ -728,6 +745,8 @@ def main(page: ft.Page):
         page.update()
         # 文案变了，已排的闹钟正文也要跟着换成新语言
         page.run_task(_schedule_reminders, list(BIRTHDAYS))
+        # 记住语言：退出重进后从客户端存储读回
+        page.run_task(_persist_language, lang)
 
     # ---------- 页面栈：设置与详情都是整页 ----------
     def _push_page(view):
@@ -1462,8 +1481,8 @@ def main(page: ft.Page):
         page.show_dialog(confirm_dialog)
 
     async def _commit_reset_settings():
-        # 恢复初始状态：清空本地存储的自定义/墓碑/编辑覆盖/收藏，写回默认角色；
-        # 开发者模式关闭；语言 state["lang"] 保持不变；提醒按默认角色重建
+        # 恢复初始状态：清空本地存储的自定义/墓碑/编辑覆盖/收藏（不包含 app_language），写回默认角色；
+        # 开发者模式关闭；语言 state["lang"] 与已保存的 app_language 都保持不变；提醒按默认角色重建
         storage = _storage(page)
         if storage is None:
             page.pop_dialog()
@@ -1615,6 +1634,7 @@ def main(page: ft.Page):
         raw_deleted = None
         raw_edited = None
         raw_favorites = None
+        raw_language = None
         if storage is not None:
             try:
                 raw = await storage.get(CUSTOM_STORAGE_KEY)
@@ -1632,6 +1652,10 @@ def main(page: ft.Page):
                 raw_favorites = await storage.get(FAVORITE_STORAGE_KEY)
             except Exception:
                 raw_favorites = None
+            try:
+                raw_language = await storage.get(LANGUAGE_STORAGE_KEY)
+            except Exception:
+                raw_language = None
         if raw:
             try:
                 stored = json.loads(raw)
@@ -1692,8 +1716,14 @@ def main(page: ft.Page):
                 if valid_favorites - state["favorites"]:
                     state["favorites"] |= valid_favorites
                     changed = True
-        if changed:
-            _build_cards()
+        language_changed = False
+        if isinstance(raw_language, str) and raw_language in LANG_ORDER and raw_language != state["lang"]:
+            # 读回上次保存的界面语言；无效值忽略并保持默认中文
+            state["lang"] = raw_language
+            language_changed = True
+        if changed or language_changed:
+            if changed:
+                _build_cards()
             _apply_lang()
             if state["selected"] not in BIRTHDAYS:
                 # 启动时默认选中的角色可能已在本地被删除或改名：回退到当前最近生日的角色

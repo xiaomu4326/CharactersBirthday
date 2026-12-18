@@ -25,7 +25,7 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Full selection | A read-only dropdown lists every character, ordered by upcoming birthday as well |
 | Today's birthdays highlighted | At 0 days the badge turns warm `#D08770` and reads "Today"; 1 day reads "Tomorrow" |
 | Automatic midnight rollover | After midnight the cards are rebuilt and the date and labels refreshed — no restart needed |
-| Three languages | Settings → Language settings: pick 中文 / English / 日本語; applies immediately and refreshes all texts. **The desktop build saves the choice in `data/settings.json` and keeps it after exit and relaunch** (missing or corrupt files fall back to Chinese) |
+| Three languages | Settings → Language settings: pick 中文 / English / 日本語; applies immediately and refreshes all texts. **The choice is saved and kept after exit and relaunch**: the desktop build writes `data/settings.json`, the APK writes the `app_language` key in device storage (missing, corrupt or unsupported values fall back to Chinese) |
 | Leap-day fallback | February 29 falls back to February 28 in non-leap years |
 | Fictional dates | In-setting birthdays like August 32 still count down, rolling over at midnight on September 1 |
 | HiDPI support | Calls `SetProcessDpiAwareness(1)` on Windows so the UI stays crisp |
@@ -222,14 +222,21 @@ Open **Settings** → the red **Restore initial settings** button at the bottom,
 | `{n}` | `total_count` (total number of characters) |
 | `{year}` `{month}` `{day}` `{hour}` `{minute}` `{second}` | `date_format` (the date and time in the header, zero-padded) |
 
-**Persisting the language choice (desktop build)**
+**Persisting the language choice (desktop / APK)**
 
+Desktop:
 - Choosing a language in Settings → Language settings atomically writes `data/settings.json` (for example `{"language": "en"}`); relaunching the exe reads it back and keeps the last language
 - If the file is missing, corrupt, or holds an unsupported value (only `zh` / `en` / `ja` are accepted), the app falls back to Chinese without blocking startup
 - `data/settings.json` is a local user preference and is not shipped with the repository (it is ignored by `.gitignore`). **Restore initial settings** only resets character data and favorites and never touches this file, so the language is kept
 - If saving fails (for example the program folder is read-only), a dialog says the language was switched but could not be saved: the new language applies to this session only and will not be kept after exit; the previous settings file stays intact
 - To reset back to Chinese manually, close the app and delete `data/settings.json`
-- On the APK the UI language is currently session-only and starts as Chinese on every launch (unlike the desktop build)
+
+APK:
+- Choosing a language in Settings → Language settings immediately writes `zh` / `en` / `ja` to the `app_language` key in device SharedPreferences. On relaunch (including after a force-stop) the app reads it back together with character data during startup and refreshes all texts, countdown badges and birthday-reminder wording, keeping the last language
+- A missing, non-string or unsupported `app_language` value is ignored and the app stays in Chinese; character loading is unaffected
+- **Restore initial settings** only clears the four character-data keys (`custom_characters` / `deleted_characters` / `edited_characters` / `favorite_characters`) and never removes `app_language`, so the language survives reset and relaunch
+- If saving to storage fails, a dialog says the language was switched but could not be saved: the new language applies to this session only and will not be kept after restart; the previously saved value is not overwritten (rapid consecutive switches are written in order, ending with the last choice)
+- To return to Chinese, clear the app's data or reinstall it (or remove the `app_language` key)
 
 **Adding a language** takes three changes:
 

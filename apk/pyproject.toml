@@ -1,7 +1,7 @@
 [project]
 name = "CharactersBirthday"
 description = "Character Birthday Countdown"
-version = "1.0.9"
+version = "1.1.0"
 
 [tool.flet.app]
 module = "main"
@@ -10,7 +10,7 @@ module = "main"
 product = "CharactersBirthday"
 org = "com.charactersbirthday"
 # Android 的 versionCode：每次发版都要递增，系统才会认作升级
-build_number = 9
+build_number = 10
 
 # 使用仓库内的自定义构建模板：在官方模板基础上预置了 core library desugaring +
 # multidex（Android 通知所需），并补充了 flutter_local_notifications 的闹钟 receiver。

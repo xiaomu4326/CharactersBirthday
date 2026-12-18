@@ -6,6 +6,6 @@
   - apk/data.py 的 APP_VERSION
 """
 
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.1.0"
 
 GITHUB_URL = "https://github.com/xiaomu4326/CharactersBirthday"

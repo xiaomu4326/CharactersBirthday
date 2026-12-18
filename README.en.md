@@ -199,6 +199,9 @@ Open **Settings** → **Character settings** → **Delete character**, type a ke
 
 **When every character is deleted (zero characters)**: the detail card shows "No data" and `--`, the dropdown is empty, the preview keeps only "Preview · Upcoming Top 0 · Click a card to select" and the footer "0 characters…", and the favorite button is disabled. Below the preview title a hint line reads "**Tap here to add a character**" ("点我添加角色" in Chinese) with an accent-coloured "**＋ Add character**" button underneath. Clicking it opens the Add character page directly (skipping the Settings menu and Character settings menu); Back / Esc walks back layer by layer (Add character → Character settings → Settings → home). The hint and button are translated live when the language changes. Once the first character is created through this entry, the hint and button disappear and the card appears; Edit and Manage favorites show "No data", Delete shows "No characters to delete". You can also restore the 31 defaults with **Restore initial settings**.
 
+| Export / Import character data | Settings → Character settings → "Export / Import character data": export to a JSON file with an optional "Also export default characters" checkbox (unchecked by default → only characters you added are exported); import merges by key, overwriting name and birthday for existing keys while other characters and favorites stay unchanged; with zero characters a hint is shown and export is blocked, but import still works to restore characters |
+| Export / Import JSON format | Export filename `CharactersBirthday_YYYYMMDD_HHMMSS.json`, UTF-8 with indentation: `{"app": "CharactersBirthday", "format": 1, "exported_at": "...", "includes_default": false, "count": N, "characters": [{"key": "...", "name": "...", "birthday": "MM-DD", "default": false}]}`; defaults are identified by the app's 31 built-in keys (a renamed built-in counts as an added character) |
+
 ### Restoring initial settings
 
 Open **Settings** → the red **Restore initial settings** button at the bottom, confirm, and the app returns to its initial state:
@@ -211,6 +214,32 @@ Open **Settings** → the red **Restore initial settings** button at the bottom,
 - Desktop backs up all three files byte-for-byte and rolls back if writing fails, showing "Failed to restore initial settings: …"; the APK shows the same failure dialog on a storage write error and keeps its in-memory state unchanged
 - On success a completion dialog appears, the home screen shows the default characters and Top 5 again, and the nearest-birthday character is selected. The APK also cancels scheduled birthday alarms for characters that no longer exist (custom / renamed keys) and reschedules alarms for the default characters
 - This cannot be undone (back up `data/` first if you want to keep custom characters)
+
+### Export / Import character data
+
+Entry: **Settings → Character settings → Export / Import character data**. The page top shows "Current characters: N in total — M default, K added by you."
+
+**Empty states**
+- With no characters at all, the page shows a red hint: "There are no characters right now, so nothing can be exported. You can still import a character data file to restore characters." Clicking Export — checked or not — only shows "There are no characters to export." and never opens a save dialog. The Import button remains usable to restore characters from a data file.
+- With only default characters and no added ones, clicking Export while "Also export default characters" is unchecked shows "You have no added characters to export (only default characters exist)." and does not create an empty file.
+
+**Export**
+- The checkbox "Also export default characters" is **unchecked by default**: only characters you added (keys not in the built-in defaults list) are exported. Checked → all current characters (defaults + added) are exported.
+- Only **currently existing** characters are exported: a default character whose name/birthday was edited keeps the edited values; deleted default characters are absent. Defaults are identified by the app's 31 built-in keys; a renamed built-in is treated as an added character.
+- Desktop opens the native Save As dialog (default filename `CharactersBirthday_YYYYMMDD_HHMMSS.json`, `.json` extension); the APK uses the system save UI (`FilePicker.save_file`, writing directly to the chosen location).
+- Cancelling produces no message; success shows "Exported N character(s) to: <path>"; write errors show "Export failed: …".
+
+**Import**
+- Choose a JSON file exported by this app (`.json`); cancelling produces no message. The whole file is validated first: invalid JSON → "Import failed: the file is not valid JSON."; missing `app: "CharactersBirthday"` / `format: 1` / `characters` list, empty key, invalid birthday, duplicate key, etc. → "Import failed: invalid format or not a character data file exported by this app."; an empty `characters` list → "Import failed: the file contains no characters to import." No error path changes existing data.
+- After validation a confirmation asks "Import N character(s)? Characters with the same key will be overwritten; other characters and favorites stay unchanged." Cancelling changes nothing.
+- On confirm the data is **merged by `key`**:
+  - Key absent → character is added;
+  - Key present → display name and birthday are overwritten from the file;
+  - Characters not in the file stay unchanged; the favorites list stays unchanged (nothing is auto-favorited or unfavorited);
+  - On the APK built-in default keys clear their deletion tombstones; an imported value differing from the built-in default is stored as an edit override, an equal value clears the override; non-default keys update the custom entry or existing rename record.
+- Completion shows "Import complete: X added, Y updated." and refreshes both the home screen and the page counters.
+- On a write failure the desktop build restores both character JSON files byte-for-byte and shows "Import failed: …"; the APK makes a best-effort rollback of keys already written, keeps in-memory data unchanged and shows "Import failed: …". On the APK birthday reminders for imported/updated characters are rescheduled; on desktop the new data is used immediately (settings such as alarms are app-only).
+- Restoring from zero characters: simply import a previously exported JSON file (a full backup with "Also export default characters" checked is recommended).
 
 ### Text and localization
 

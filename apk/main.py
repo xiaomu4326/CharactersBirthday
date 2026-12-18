@@ -73,6 +73,79 @@ FAVORITE_STORAGE_KEY = "favorite_characters"
 # 界面语言（"zh" / "en" / "ja"）：退出重进后保留；缺失或非法时默认中文
 LANGUAGE_STORAGE_KEY = "app_language"
 
+# 角色数据导出 / 导入的 JSON 格式标识（与桌面版 app/characterTransfer.py 保持一致）
+EXPORT_APP_MARK = "CharactersBirthday"
+EXPORT_FORMAT_VERSION = 1
+
+
+class _ImportDataError(ValueError):
+    """导入文件不合法；code 为 "invalid_format" 或 "empty"。"""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _parse_character_import(data):
+    """校验导入的 JSON 对象，返回 [{"key", "name", "birthday"}]（规则与桌面版一致）。"""
+    if not isinstance(data, dict):
+        raise _ImportDataError("invalid_format")
+    if data.get("app") != EXPORT_APP_MARK or data.get("format") != EXPORT_FORMAT_VERSION:
+        raise _ImportDataError("invalid_format")
+    characters = data.get("characters")
+    if not isinstance(characters, list):
+        raise _ImportDataError("invalid_format")
+    entries = []
+    seen = set()
+    for item in characters:
+        if not isinstance(item, dict):
+            raise _ImportDataError("invalid_format")
+        key = item.get("key")
+        if not isinstance(key, str) or not key.strip():
+            raise _ImportDataError("invalid_format")
+        key = key.strip()
+        if key in seen:
+            raise _ImportDataError("invalid_format")
+        name = item.get("name", "")
+        if not isinstance(name, str):
+            raise _ImportDataError("invalid_format")
+        name = name.strip() or key
+        raw_birthday = item.get("birthday")
+        if not isinstance(raw_birthday, str):
+            raise _ImportDataError("invalid_format")
+        birthday = _normalize_birthday(raw_birthday)
+        if birthday is None:
+            raise _ImportDataError("invalid_format")
+        seen.add(key)
+        entries.append({"key": key, "name": name, "birthday": birthday})
+    if not entries:
+        raise _ImportDataError("empty")
+    return entries
+
+
+def _build_character_export(birthday_data, names_data, include_defaults):
+    """按当前内存角色生成导出文档；默认角色按键名是否属于内置默认角色识别。"""
+    default_keys = set(DEFAULT_BIRTHDAYS)
+    characters = []
+    for key, birthday in birthday_data.items():
+        is_default = key in default_keys
+        if is_default and not include_defaults:
+            continue
+        characters.append({
+            "key": key,
+            "name": names_data.get(key) or key,
+            "birthday": birthday,
+            "default": is_default,
+        })
+    return {
+        "app": EXPORT_APP_MARK,
+        "format": EXPORT_FORMAT_VERSION,
+        "exported_at": datetime.now().isoformat(timespec="seconds"),
+        "includes_default": bool(include_defaults),
+        "count": len(characters),
+        "characters": characters,
+    }
+
 # ---------- 生日提醒（Android AlarmManager 定时通知） ----------
 # 以前只在 App 运行（前台/后台）时才发通知，因为那是 Python 的每秒循环里判断的；
 # 现在改用系统闹钟提前排好，到点由系统的 receiver 自己发通知，
@@ -976,6 +1049,10 @@ def main(page: ft.Page):
                         lambda e: _open_settings("favorites"),
                     ),
                     _settings_entry(
+                        t("transfer_data"), TEXT,
+                        lambda e: _open_settings("transfer"),
+                    ),
+                    _settings_entry(
                         f"－ {t('delete_character')}", ERROR,
                         lambda e: _open_settings("delete"),
                     ),
@@ -1043,6 +1120,49 @@ def main(page: ft.Page):
                 f"{t('settings')} · {t('favorite_manage')}",
                 controls,
                 "/settings/favorites",
+            )
+
+        if view == "transfer":
+            # 导出 / 导入角色数据（JSON 文件）
+            default_keys = set(DEFAULT_BIRTHDAYS)
+            total = len(BIRTHDAYS)
+            defaults_count = sum(1 for key in BIRTHDAYS if key in default_keys)
+            added_count = total - defaults_count
+            controls = []
+            if total == 0:
+                controls.append(ft.Text(t("transfer_empty_hint"), size=FONT_SUB,
+                                        color=ERROR))
+            else:
+                controls.append(ft.Text(
+                    t("transfer_current", total=total, defaults=defaults_count,
+                      added=added_count),
+                    size=FONT_SUB, weight="bold", color=TEXT))
+            controls.append(ft.Text(t("export_section"), size=FONT_SUB,
+                                    weight="bold", color=TEXT))
+            include_defaults_box = ft.Checkbox(
+                label=t("export_include_defaults"),
+                value=False,
+                active_color=ACCENT,
+                check_color="#FFFFFF",
+            )
+            controls.append(include_defaults_box)
+            controls.append(ft.Text(t("export_scope_hint"), size=FONT_META,
+                                    color=SUBTEXT))
+            controls.append(_action_button(
+                t("export_button"),
+                lambda e: page.run_task(_export_characters, include_defaults_box),
+            ))
+            controls.append(ft.Text(t("import_section"), size=FONT_SUB,
+                                    weight="bold", color=TEXT))
+            controls.append(ft.Text(t("import_hint"), size=FONT_META, color=SUBTEXT))
+            controls.append(_action_button(
+                t("import_button"),
+                lambda e: page.run_task(_import_characters),
+            ))
+            return _page(
+                f"{t('settings')} · {t('transfer_data')}",
+                controls,
+                "/settings/transfer",
             )
 
         if view == "language":
@@ -1457,6 +1577,217 @@ def main(page: ft.Page):
             after_success(new_key)     # 编辑页：刷新候选并回填修改后的信息
         page.update()
         _show_result_dialog(True, t("edit_success", name=display))
+
+    # ---------- 导出 / 导入角色数据 ----------
+    file_picker_holder = {"picker": None}
+
+    def _get_file_picker():
+        # 懒创建并复用 Flet FilePicker 服务：导出走系统「保存文件」，导入走系统「选择文件」
+        picker = file_picker_holder["picker"]
+        if picker is None:
+            picker = ft.FilePicker()
+            file_picker_holder["picker"] = picker
+            try:
+                services = getattr(page, "services", None)
+                if services is not None and picker not in services:
+                    services.append(picker)
+            except Exception:
+                pass
+        return picker
+
+    async def _export_characters(include_defaults_box):
+        # 导出当前角色为 JSON 文件；不勾选「同时导出默认角色」时只导出自己添加的角色
+        if not BIRTHDAYS:
+            _show_result_dialog(False, t("export_empty"))
+            return
+        include_defaults = bool(getattr(include_defaults_box, "value", False))
+        document = _build_character_export(BIRTHDAYS, NAMES, include_defaults)
+        if not document["characters"]:
+            _show_result_dialog(False, t("export_no_added"))
+            return
+        file_name = f"CharactersBirthday_{datetime.now():%Y%m%d_%H%M%S}.json"
+        payload = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        try:
+            picker = _get_file_picker()
+            saved_path = await picker.save_file(
+                dialog_title=t("export_dialog_title"),
+                file_name=file_name,
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["json"],
+                src_bytes=payload,
+            )
+        except Exception as exc:
+            _show_result_dialog(False, t("export_failed", error=str(exc)))
+            return
+        if not saved_path:
+            return                    # 用户取消保存
+        # Android 的 save_file 返回的是文档 URI 路径（如 /document/14），对用户不直观，
+        # 这里只提示导出数量与已保存成功，不展示内部路径
+        _show_result_dialog(True, t("export_success_saved", n=len(document["characters"])))
+
+    def _confirm_import(entries):
+        # 导入前确认：按键名合并 / 覆盖，其余角色与收藏不变
+        confirm_dialog = ft.AlertDialog(
+            modal=True,
+            bgcolor=CARD_BG,
+            title=ft.Text(t("import_button"), size=FONT_NAME, weight="bold",
+                          color=TEXT),
+            content=ft.Text(t("import_confirm", n=len(entries)),
+                            size=FONT_SUB, color=TEXT),
+            actions=[
+                ft.TextButton(
+                    content=ft.Text(t("btn_cancel"), size=FONT_SUB, color=SUBTEXT),
+                    on_click=lambda e: page.pop_dialog(),
+                ),
+                ft.TextButton(
+                    content=ft.Text(t("import_button"), size=FONT_SUB, color=ACCENT),
+                    on_click=lambda e: page.run_task(_commit_import, entries),
+                ),
+            ],
+        )
+        page.show_dialog(confirm_dialog)
+
+    async def _commit_import(entries):
+        # 把校验后的角色合并进当前数据：内置键走 edited/清墓碑，自定义键走 custom/edited；
+        # 写存储成功后再更新内存，失败则保持原状并提示；随后重建界面与闹钟
+        storage = _storage(page)
+        if storage is None:
+            page.pop_dialog()
+            _show_result_dialog(False, t("import_failed", error="storage unavailable"))
+            return
+        default_keys = set(DEFAULT_BIRTHDAYS)
+        new_custom = dict(state["custom"])
+        new_deleted = set(state["deleted"])
+        new_edited = dict(state["edited"])
+        new_birthdays = dict(BIRTHDAYS)
+        new_names = dict(NAMES)
+        added = updated = 0
+        imported_keys = []
+        for entry in entries:
+            key = entry["key"]
+            display = entry["name"]
+            birthday = entry["birthday"]
+            if key in new_birthdays:
+                updated += 1
+            else:
+                added += 1
+            if key in default_keys:
+                # 内置默认角色：移出自定义与墓碑；与内置默认值不同则记覆盖，相同则清掉覆盖
+                new_custom.pop(key, None)
+                new_deleted.discard(key)
+                if display == DEFAULT_NAMES.get(key, key) and birthday == DEFAULT_BIRTHDAYS[key]:
+                    new_edited.pop(key, None)
+                else:
+                    new_edited[key] = {"name": display, "birthday": birthday}
+            else:
+                new_deleted.discard(key)
+                if key in new_custom:
+                    new_custom[key] = {"name": display, "birthday": birthday}
+                elif key in new_edited:
+                    new_edited[key] = {"name": display, "birthday": birthday}
+                else:
+                    new_custom[key] = {"name": display, "birthday": birthday}
+            new_birthdays[key] = birthday
+            new_names[key] = display
+            imported_keys.append(key)
+
+        keys_to_write = (
+            (CUSTOM_STORAGE_KEY, json.dumps(new_custom, ensure_ascii=False)),
+            (DELETED_STORAGE_KEY, json.dumps(sorted(new_deleted), ensure_ascii=False)),
+            (EDITED_STORAGE_KEY, json.dumps(new_edited, ensure_ascii=False)),
+        )
+        previous_values = {}
+        try:
+            for storage_key, _ in keys_to_write:
+                try:
+                    previous_values[storage_key] = await storage.get(storage_key)
+                except Exception:
+                    previous_values[storage_key] = None
+            for storage_key, value in keys_to_write:
+                await storage.set(storage_key, value)
+        except Exception as exc:
+            # 尽力回滚已写入的键（原本不存在的键无法用 set 删除，跳过）
+            for storage_key, old_value in previous_values.items():
+                if old_value is not None:
+                    try:
+                        await storage.set(storage_key, old_value)
+                    except Exception:
+                        pass
+            page.pop_dialog()
+            _show_result_dialog(False, t("import_failed", error=str(exc)))
+            return
+
+        page.pop_dialog()          # 关掉确认框
+        state["custom"] = new_custom
+        state["deleted"] = new_deleted
+        state["edited"] = new_edited
+        BIRTHDAYS.clear()
+        BIRTHDAYS.update(new_birthdays)
+        NAMES.clear()
+        NAMES.update(new_names)
+        _build_cards()
+        _apply_lang()
+        keep_selected = state["selected"]
+        if keep_selected not in BIRTHDAYS:
+            keep_selected = state["top"][0][0] if state["top"] else (
+                state["all"][0] if state["all"] else None)
+        _select(keep_selected)
+        page.update()
+        # 重新构造「导出 / 导入角色数据」页，刷新统计与空状态提示
+        idx = next((i for i, v in enumerate(page.views)
+                    if getattr(v, "route", None) == "/settings/transfer"), None)
+        if idx is not None:
+            del page.views[idx:]
+            page.views.append(_settings_view("transfer"))
+            page.update()
+        _show_result_dialog(True, t("import_success", added=added, updated=updated))
+        # 导入/更新角色的生日提醒按新数据重新排期
+        await _schedule_reminders(imported_keys)
+
+    async def _import_characters():
+        # 系统文件选择器读取 JSON（with_data 直接拿到文件内容），校验后弹出确认框
+        try:
+            picker = _get_file_picker()
+            files = await picker.pick_files(
+                dialog_title=t("import_dialog_title"),
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["json"],
+                allow_multiple=False,
+                with_data=True,
+            )
+        except Exception as exc:
+            _show_result_dialog(False, t("import_read_failed", error=str(exc)))
+            return
+        if not files:
+            return                    # 用户取消选择
+        picked = files[0]
+        raw = getattr(picked, "bytes", None)
+        if raw is None:
+            path = getattr(picked, "path", None)
+            if path:
+                try:
+                    with open(path, "rb") as file:
+                        raw = file.read()
+                except OSError as exc:
+                    _show_result_dialog(False, t("import_read_failed", error=str(exc)))
+                    return
+        if raw is None:
+            _show_result_dialog(False, t("import_read_failed", error="empty file content"))
+            return
+        try:
+            if isinstance(raw, str):
+                raw = raw.encode("utf-8")
+            data = json.loads(bytes(raw).decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError, TypeError):
+            _show_result_dialog(False, t("import_invalid_json"))
+            return
+        try:
+            entries = _parse_character_import(data)
+        except _ImportDataError as exc:
+            _show_result_dialog(False, t("import_empty_file") if exc.code == "empty"
+                                else t("import_invalid_format"))
+            return
+        _confirm_import(entries)
 
     # ---------- 恢复初始设置 ----------
     def _confirm_reset_settings():

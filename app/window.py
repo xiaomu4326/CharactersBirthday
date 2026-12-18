@@ -1,14 +1,15 @@
 import os
 import calendar
+import json
 import re
 import unicodedata
 import tkinter as tk
 import tkinter.ttk as ttk
 import webbrowser
 from datetime import date, datetime
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
-from . import appInfo, clock, fileOperations, paths, remainDays, settings, theme
+from . import appInfo, characterTransfer, clock, fileOperations, paths, remainDays, settings, theme
 from .wheelPicker import WheelColumn
 from .translator import Translator
 
@@ -604,6 +605,7 @@ def build_window():
             _menu_button(f"＋ {t('add_character')}", _render_add)
             _menu_button(t("edit_character"), _render_edit)
             _menu_button(t("favorite_manage"), _render_favorites)
+            _menu_button(t("transfer_data"), _render_transfer)
             _menu_button(f"－ {t('delete_character')}", _render_delete, danger=True)
             _plain_button(_button_row(), t("btn_back"), _render_menu).pack(side="right")
             _center()
@@ -687,6 +689,125 @@ def build_window():
                                 _add_selected).pack(side="right")
             else:
                 _hint(t("favorite_all_added") if all_characters else t("no_data"))
+
+            _plain_button(_button_row(), t("btn_back"),
+                          _render_character_settings).pack(side="right")
+            _center()
+
+        # ---------- 导出 / 导入角色数据（JSON 文件） ----------
+        def _render_transfer():
+            view["name"] = "transfer"
+            _clear()
+            dialog.title(f"{t('settings')} · {t('transfer_data')}")
+            heading.config(text=f"{t('settings')} · {t('transfer_data')}")
+            total, defaults_count, added_count = characterTransfer.summarize()
+
+            def _wrap_label(text, fg=theme.SUBTEXT, font=theme.FONT_META):
+                tk.Label(content, text=text, bg=theme.BG, fg=fg, font=font,
+                         anchor="w", justify="left", wraplength=260).pack(
+                             fill="x", pady=(3, 0))
+
+            if total == 0:
+                _wrap_label(t("transfer_empty_hint"), fg=theme.ERROR,
+                            font=theme.FONT_SUB)
+            else:
+                _wrap_label(t("transfer_current", total=total,
+                              defaults=defaults_count, added=added_count),
+                            fg=theme.TEXT, font=theme.FONT_SUB)
+
+            # ---- 导出 ----
+            tk.Label(content, text=t("export_section"), bg=theme.BG, fg=theme.TEXT,
+                     font=theme.FONT_SUB, anchor="w").pack(fill="x", pady=(14, 0))
+            include_defaults = tk.BooleanVar(value=False)
+            tk.Checkbutton(
+                content, text=t("export_include_defaults"),
+                variable=include_defaults, bg=theme.BG, fg=theme.TEXT,
+                activebackground=theme.BG, activeforeground=theme.TEXT,
+                selectcolor=theme.CARD_BG, highlightthickness=0, bd=0,
+                font=theme.FONT_SUB, anchor="w", cursor="hand2",
+            ).pack(fill="x", pady=(6, 0))
+            _wrap_label(t("export_scope_hint"))
+
+            def _do_export():
+                if not fileOperations.read_all_characters_birthday():
+                    _notify(False, t("export_empty"))
+                    return
+                include = bool(include_defaults.get())
+                document = characterTransfer.build_document(include)
+                if not document["characters"]:
+                    _notify(False, t("export_no_added"))
+                    return
+                default_name = f"CharactersBirthday_{datetime.now():%Y%m%d_%H%M%S}.json"
+                path = filedialog.asksaveasfilename(
+                    parent=dialog, title=t("export_dialog_title"),
+                    defaultextension=".json", initialfile=default_name,
+                    filetypes=[(t("json_filetype"), "*.json"),
+                               (t("all_files"), "*.*")],
+                )
+                if not path:
+                    return
+                try:
+                    with open(path, "w", encoding="utf-8", newline="\n") as file:
+                        file.write(characterTransfer.dumps_document(document))
+                except OSError as exc:
+                    _notify(False, t("export_failed", error=exc))
+                    return
+                _notify(True, t("export_success", n=len(document["characters"]),
+                                path=path))
+
+            export_row = tk.Frame(content, bg=theme.BG)
+            export_row.pack(fill="x", pady=(10, 0))
+            _primary_button(export_row, t("export_button"),
+                            _do_export).pack(side="right")
+
+            # ---- 导入 ----
+            tk.Label(content, text=t("import_section"), bg=theme.BG, fg=theme.TEXT,
+                     font=theme.FONT_SUB, anchor="w").pack(fill="x", pady=(18, 0))
+            _wrap_label(t("import_hint"))
+
+            def _do_import():
+                path = filedialog.askopenfilename(
+                    parent=dialog, title=t("import_dialog_title"),
+                    filetypes=[(t("json_filetype"), "*.json"),
+                               (t("all_files"), "*.*")],
+                )
+                if not path:
+                    return
+                try:
+                    with open(path, "rb") as file:
+                        raw = file.read()
+                except OSError as exc:
+                    _notify(False, t("import_read_failed", error=exc))
+                    return
+                try:
+                    data = json.loads(raw.decode("utf-8-sig"))
+                except (UnicodeDecodeError, ValueError):
+                    _notify(False, t("import_invalid_json"))
+                    return
+                try:
+                    entries = characterTransfer.parse_document(data)
+                except characterTransfer.CharacterTransferError as exc:
+                    _notify(False, t("import_empty_file") if exc.code == "empty"
+                            else t("import_invalid_format"))
+                    return
+                if not messagebox.askyesno(
+                        t("import_button"),
+                        t("import_confirm", n=len(entries)),
+                        parent=dialog, icon="question"):
+                    return
+                try:
+                    added, updated = characterTransfer.apply_import(entries)
+                except OSError as exc:
+                    _notify(False, t("import_failed", error=exc))
+                    return
+                _reload_characters(entries[0]["key"])
+                _render_transfer()
+                _notify(True, t("import_success", added=added, updated=updated))
+
+            import_row = tk.Frame(content, bg=theme.BG)
+            import_row.pack(fill="x", pady=(10, 0))
+            _primary_button(import_row, t("import_button"),
+                            _do_import).pack(side="right")
 
             _plain_button(_button_row(), t("btn_back"),
                           _render_character_settings).pack(side="right")
@@ -1024,7 +1145,7 @@ def build_window():
         def _on_escape(event):
             if view["name"] == "menu":
                 dialog.destroy()
-            elif view["name"] in ("add", "delete", "edit", "favorites"):
+            elif view["name"] in ("add", "delete", "edit", "favorites", "transfer"):
                 _render_character_settings()
             else:
                 _render_menu()

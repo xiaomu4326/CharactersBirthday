@@ -8,7 +8,7 @@ import webbrowser
 from datetime import date, datetime
 from tkinter import messagebox
 
-from . import appInfo, clock, fileOperations, paths, remainDays, theme
+from . import appInfo, clock, fileOperations, paths, remainDays, settings, theme
 from .wheelPicker import WheelColumn
 from .translator import Translator
 
@@ -112,7 +112,11 @@ def _bind_click(widget, callback):
 def build_window():
     # 每次启动都从真实时间开始（开发者模式 / 测试时间只保留在本次运行中）
     clock.disable_dev_mode()
-    translator = Translator()
+    # 读取上次保存的界面语言（data/settings.json）；文件缺失/损坏时回退中文
+    try:
+        translator = Translator(settings.load_language())
+    except (OSError, ValueError):
+        translator = Translator("zh")
     t = translator.translate
 
     root = tk.Tk()
@@ -291,10 +295,17 @@ def build_window():
         _refresh_badges()
         _refresh_detail()
 
-    def _set_lang(lang):
-        # 在设置 → 语言设置里选定语言后，刷新整个界面
+    def _set_lang(lang, parent=None):
+        # 在设置 → 语言设置里选定语言后，刷新整个界面，并把选择持久化到 data/settings.json
         translator.set_lang(lang)
         _apply_lang()
+        try:
+            settings.save_language(lang)
+        except OSError as exc:
+            # 写盘失败不阻止本次切换；提示用户本次生效但退出后不会保留
+            messagebox.showerror(t("op_fail_title"),
+                                 t("lang_save_failed", error=exc),
+                                 parent=parent or root)
 
     def _refresh_favorite_button():
         # 刷新详情卡上的收藏按钮：☆ 收藏 / ★ 已收藏
@@ -695,7 +706,7 @@ def build_window():
             _center()
 
         def _choose_lang(code):
-            _set_lang(code)
+            _set_lang(code, parent=dialog)
             _render_language()
 
         # ---------- 开发者模式 ----------

@@ -38,5 +38,8 @@ data/.tmp-*
 # 桌面版的本地收藏（用户偏好，不入库）
 data/favorites.json
 
+# 桌面版的本地设置（界面语言等用户偏好，不入库）
+data/settings.json
+
 # 本地构建临时目录（build_apk_signed.ps1 等使用）
 /.buildtmp/

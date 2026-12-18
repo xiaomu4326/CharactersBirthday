@@ -86,5 +86,6 @@
     "reset_confirm": "Restore initial settings?\nAdded characters will be removed, favorites cleared, edits reverted and default characters restored; developer mode will be turned off.\nYour language setting is kept. This cannot be undone.",
     "reset_success": "Initial settings restored: all default characters are back, added characters and favorites were cleared, developer mode is off, and your language setting was kept.",
     "reset_failed": "Failed to restore initial settings: {error}",
-    "empty_add_hint": "Tap here to add a character"
+    "empty_add_hint": "Tap here to add a character",
+    "lang_save_failed": "Language switched, but saving the language setting failed — it will not be kept after restart: {error}"
 }

@@ -1,4 +1,4 @@
-"""语言切换与文案翻译：从 data/lang 下的 JSON 文件读取键值文案。"""
+"""语言切换与文案翻译：从只读资源 data/lang 下的 JSON 文件读取键值文案。"""
 
 import json
 import os
@@ -8,7 +8,7 @@ from . import paths
 
 class Translator:
     def __init__(self, lang="zh", base_dir=None):
-        self._base_dir = base_dir or os.path.join(paths.data_dir(), "lang")
+        self._base_dir = base_dir or os.path.join(paths.resource_dir(), "lang")
         self.set_lang(lang)
 
     def set_lang(self, lang):

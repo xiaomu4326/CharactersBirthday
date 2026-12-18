@@ -25,7 +25,7 @@
 | 全量选择 | 只读下拉框列出全部角色，顺序同样按生日临近排列 |
 | 今天生日高亮 | 剩余 0 天时徽章转为暖色 `#D08770`，文案显示「今天」；1 天显示「明天」 |
 | 跨天自动重排 | 零点过后自动重建卡片、更新日期与语言文案，不用重启程序 |
-| 三语切换 | 右上角「设置」→「语言设置」，点选 中文 / English / 日本語，立即生效并刷新全局文案；**语言选择会被保存，退出重进后保持上次语言**：桌面版写入 `data/settings.json`，APK 写入设备存储的 `app_language` 键（缺失、损坏或非法值回退中文） |
+| 三语切换 | 右上角「设置」→「语言设置」，点选 中文 / English / 日本語，立即生效并刷新全局文案；**语言选择会被保存，退出重进后保持上次语言**：桌面版写入 `%APPDATA%\CharactersBirthday\settings.json`，APK 写入设备存储的 `app_language` 键（缺失、损坏或非法值回退中文） |
 | 闰日兜底 | 2 月 29 日遇到平年自动回退到 2 月 28 日 |
 | 设定日期 | 8 月 32 日这类现实中不存在的设定日期同样能倒计时，到 9 月 1 日零点自动翻年 |
 | 高分屏适配 | Windows 下调用 `SetProcessDpiAwareness(1)`，避免界面发虚 |
@@ -33,14 +33,14 @@
 | 设置页 | 右上角「设置」分三类：「角色设置」（添加 / 修改 / 收藏角色管理 / 删除角色）、「语言设置」、「开发者模式」、「关于」 |
 | 独立页面（仅 APK） | 设置相关的各个页面（菜单 / 角色设置 / 语言设置 / 添加 / 删除 / 关于）都是**整页**（顶部返回箭头，Android 返回键可逐层退回），不再以小窗浮在主界面上 |
 | 关于页 | 应用图标、简介、版本号、许可证信息（代码 MIT · 数据 CC0 1.0）、**AI 生成注释（模型：DeepSeek Flash / deepseek-flash）**与指向 GitHub 仓库的链接（点击直接在浏览器打开） |
-| 应用内添加角色 | 设置 → 角色设置 →「添加角色」填键名 / 角色名 / 生日；桌面版写回 `data/`，APK 存入设备本地存储 |
-| 修改角色信息 | 设置 → 角色设置 →「修改角色信息」搜索并选定角色后改键名 / 角色名 / 生日（改键名即重命名）；桌面版写回 `data/`，APK 把修改存进设备本地存储 |
-| 应用内删除角色 | 设置 → 角色设置 →「删除角色」搜索并选定角色后确认；桌面版同步删除 `data/` 中的记录，APK 记下「墓碑」后重启也不再显示 |
+| 应用内添加角色 | 设置 → 角色设置 →「添加角色」填键名 / 角色名 / 生日；桌面版写回 `%APPDATA%\CharactersBirthday\`，APK 存入设备本地存储 |
+| 修改角色信息 | 设置 → 角色设置 →「修改角色信息」搜索并选定角色后改键名 / 角色名 / 生日（改键名即重命名）；桌面版写回 `%APPDATA%\CharactersBirthday\`，APK 把修改存进设备本地存储 |
+| 应用内删除角色 | 设置 → 角色设置 →「删除角色」搜索并选定角色后确认；桌面版同步删除 `%APPDATA%\CharactersBirthday\` 中的记录，APK 记下「墓碑」后重启也不再显示 |
 | 设置内搜索角色 | 修改角色信息、删除角色、收藏角色管理「添加收藏」里的角色选择已从下拉框改为**搜索框**：输入键名或显示名称即时筛选（大小写、全半角、长音符号不敏感），点结果或按回车选定，搜索框清空并显示「已选择：名称 · 键名」；无匹配提示「没有找到匹配的角色」。桌面版结果列表最多 5 行可滚动，APK 在搜索框下方显示计数；超过 5 个匹配时结果区固定约 5 行高并在列表内上下滑动（提示「找到 N 位角色，上下滑动查看更多，点击选择」），不超过 5 个时按内容自然高度显示 |
-| 恢复初始设置 | 设置菜单最下方红色按钮「恢复初始设置」：确认后删除添加的角色、清除收藏、撤销修改并还原被删除的默认角色，同时关闭开发者模式、恢复真实时间；**语言保持当前设置不变**。桌面版用内置默认数据 `app/defaultData.py` 覆写 `data/` 并删除 `data/favorites.json`，APK 清空本地存储的 `custom_characters` / `deleted_characters` / `edited_characters` / `favorite_characters` 并用 `data.py` 默认值重建。写盘失败会报错并回滚（桌面版按原字节），成功后弹出完成提示；此操作不可撤销 |
+| 恢复初始设置 | 设置菜单最下方红色按钮「恢复初始设置」：确认后删除添加的角色、清除收藏、撤销修改并还原被删除的默认角色，同时关闭开发者模式、恢复真实时间；**语言保持当前设置不变**。桌面版用内置默认数据 `app/defaultData.py` 覆写 `%APPDATA%\CharactersBirthday` 下的角色 JSON 并删除其中的 `favorites.json`，APK 清空本地存储的 `custom_characters` / `deleted_characters` / `edited_characters` / `favorite_characters` 并用 `data.py` 默认值重建。写盘失败会报错并回滚（桌面版按原字节），成功后弹出完成提示；此操作不可撤销 |
 | 空角色快捷添加 | 角色全部删除（0 位）时，主界面预览区标题下方显示一行提示「点我添加角色」，下面放一个强调色「＋ 添加角色」按钮：点击直接跳到「设置 → 角色设置 → 添加角色」页（桌面版直接打开添加页，返回 / Esc 逐层回角色设置、设置；APK 把 设置 → 角色设置 → 添加角色 三层压栈后显示添加页，系统返回逐层退回）；切换语言时提示与按钮文案同步翻译；创建第一位角色后提示与按钮消失，删除最后一位后重新出现 |
 | 操作提示 | 添加 / 修改 / 删除角色完成后，无论成功或失败都会弹出提示框（桌面版为系统消息框，APK 为应用内对话框） |
-| 收藏分区 | 详情卡点「☆ 收藏」切换收藏。收藏角色独立成区显示在主页 Top 5 上方（标题「★ 我的收藏 · N 位 · 点击卡片选择」，名字前带 ★，收藏之间按生日临近排序，超过 5 个也全部显示）。**不影响下方 Top 5**：始终是全体角色里生日最近的 5 位。若收藏角色本身在 Top 5，会同时出现在收藏区和 Top 5（Top 5 里的那张不带 ★，选中高亮同步）；全部取消收藏后收藏分区消失。下拉框里收藏也排最前。**管理**：设置 → 角色设置 → 收藏角色管理，可查看当前收藏列表（按生日临近排序）并「取消收藏」，或在下方搜索选择非收藏角色点「☆ 收藏」添加；列表最多显示 7 行可滚动，全部收藏时提示「所有角色都已经在收藏里了」。桌面版存 `data/favorites.json`，APK 存设备本地存储 `favorite_characters`；删除角色时一并取消收藏 |
+| 收藏分区 | 详情卡点「☆ 收藏」切换收藏。收藏角色独立成区显示在主页 Top 5 上方（标题「★ 我的收藏 · N 位 · 点击卡片选择」，名字前带 ★，收藏之间按生日临近排序，超过 5 个也全部显示）。**不影响下方 Top 5**：始终是全体角色里生日最近的 5 位。若收藏角色本身在 Top 5，会同时出现在收藏区和 Top 5（Top 5 里的那张不带 ★，选中高亮同步）；全部取消收藏后收藏分区消失。下拉框里收藏也排最前。**管理**：设置 → 角色设置 → 收藏角色管理，可查看当前收藏列表（按生日临近排序）并「取消收藏」，或在下方搜索选择非收藏角色点「☆ 收藏」添加；列表最多显示 7 行可滚动，全部收藏时提示「所有角色都已经在收藏里了」。桌面版存 `%APPDATA%\CharactersBirthday\favorites.json`，APK 存设备本地存储 `favorite_characters`；删除角色时一并取消收藏 |
 | 开发者模式 | 设置 → 开发者模式 开启后，主页面底部出现「测试时间」控制条：上下滑动年 / 月 / 日 / 时 / 分 / 秒的滚轮切换时间（桌面版用鼠标滚轮或按住拖动滚轮），也可按天/小时前后拨动或「回到现在」。测试时间只影响本应用的当前时间、倒计时、今日/明日徽章与生日排序，不改动角色数据与系统时间；关闭开发者模式或重启应用即恢复真实时间 |
 
 界面配色统一使用 Nord 风格柔和色板（定义在 [app/theme.py](app/theme.py)），深浅分明且不刺眼：
@@ -75,18 +75,50 @@ python main.py
 
 > 字体写死为 `Microsoft YaHei UI`、DPI 适配走 `ctypes`，因此桌面版面向 Windows。
 
-### 打包成免安装 exe
+### Windows 桌面版：安装包与免安装 zip
 
-双击 [build.bat](build.bat)，或手动执行：
+推荐用一键脚本构建（需要已安装 PyInstaller 与 Inno Setup 6）：
 
-```bat
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name CharactersBirthday main.py
-xcopy /E /I /Y data "dist\CharactersBirthday\data"
+```powershell
+pwsh -File build_windows_installer.ps1
+# 如 Inno Setup 不在默认路径，可指定： -Iscc "C:\...\ISCC.exe"
 ```
 
-产物位于 `dist\CharactersBirthday\`，整个文件夹可复制到任意位置运行。
+脚本读取 [app/appInfo.py](app/appInfo.py) 的版本号，依次产出：
 
-**关键点**：`data\` 必须与 exe 同级。打包后 [app/paths.py](app/paths.py) 通过 `sys.frozen` 判断运行方式 —— 冻结状态下取 `sys.executable` 所在目录，源码运行时取 `app/` 的上一级（项目根），两种方式共用同一套相对路径逻辑，所以 exe 目录里务必带上 `data`。
+- `dist\CharactersBirthday-v<版本>-win64-setup.exe`：标准 Inno Setup 安装包（默认中文向导，可切换英文）。默认安装到 `C:\Program Files\CharactersBirthday`，安装时请求管理员权限；创建开始菜单快捷方式（可选勾选桌面快捷方式），附带卸载器与安装后启动选项，安装包约 11 MB。
+- `dist\CharactersBirthday-v<版本>-win64.zip`：免安装便携 zip（约 13 MB），解压即可运行，同样保留；用户数据仍然写入 `%APPDATA%\CharactersBirthday`，不写程序目录。
+- `dist\CharactersBirthday\`：PyInstaller onedir 目录，可直接运行（已放好只读资源）。
+
+**程序目录只放只读资源**：打包后 `dist\CharactersBirthday\data\` 只包含 `lang\`、`icon.png`、`LICENSE`；角色数据和设置不随程序分发。源码、zip、安装版都从 `app/defaultData.py` 初始化角色默认值。
+
+> 旧版 `build.bat` 仍可用（只做免安装 PyInstaller 目录、不做安装包）；它调用同一份 `CharactersBirthday.spec`（含图标）并复制只读资源。
+
+### 用户数据目录与旧版数据迁移
+
+桌面版把当前用户的可写数据统一放在：
+
+```
+%APPDATA%\CharactersBirthday\
+├── characters_birthday_data.json   # 当前角色生日
+├── characters_name.json            # 当前角色显示名
+├── favorites.json                  # 收藏键名列表（没有收藏时可能不存在）
+├── settings.json                   # 界面语言等设置（未改过语言时可能不存在）
+└── .initialized                    # 首次初始化/迁移完成标记
+```
+
+- 只读资源（`lang/*.json`、`icon.png`、`LICENSE`）从 `<安装目录>\data` 读取；安装到只读的 Program Files 也能正常切换语言、添加/修改/删除角色、收藏和恢复初始设置。
+- 每个 Windows 用户有独立的 `%APPDATA%\CharactersBirthday`；可用环境变量 `CHARACTERSBIRTHDAY_DATA_DIR` 覆盖（自动化测试或高级用法）。
+- **首次启动迁移**（`.initialized` 尚不存在时）按以下来源优先级找旧版数据：
+  1. 环境变量 `CHARACTERSBIRTHDAY_LEGACY_DATA_DIR`（测试/高级用法）；
+  2. 安装器写入的 `legacy_data_source.txt`：安装向导「旧版角色数据（可选）」页可选择旧版便携版的 `data` 文件夹（或旧版程序所在文件夹）；安装器只记录路径，首次启动时应用读取；静默安装可用 `/LEGACY_DATA=<路径>`；
+  3. 程序目录下的 `data\`（旧 zip 便携版布局中实际存在的旧角色 JSON）。
+- 迁移只复制实际存在的 `characters_birthday_data.json` / `characters_name.json` / `favorites.json` / `settings.json` 四个文件到 `%APPDATA%\CharactersBirthday`，**不修改或删除旧目录**，也不覆盖用户目录里已有的同名文件；完成后写入 `.initialized`，以后不再重复迁移（避免清空收藏或切换语言后被旧文件回灌）。没有旧数据时用 `app/defaultData.py` 创建默认 31 位角色的两个 JSON。安装器指针文件由 Inno Setup 按系统 ANSI 代码页写入（中文 Windows 为 GBK），应用读取时兼容 UTF-8 / GBK / 系统 ANSI。
+- 旧版便携数据在其他任意位置且安装时没有选择时，也可以先在旧版导出角色 JSON，再到新版「导出 / 导入角色数据」导入。
+- **卸载**默认只移除程序目录、快捷方式与卸载项，保留 `%APPDATA%\CharactersBirthday` 中的角色/收藏/设置；如需彻底删除，卸载后手动删除该文件夹即可（建议先导出备份）。
+- 安装包脚本在 [installer/CharactersBirthday.iss](installer/CharactersBirthday.iss)（中文翻译见 `installer/ChineseSimplified.isl`，应用图标为 [installer/app.ico](installer/app.ico)，由 `data/icon.png` 生成）。当前安装包与 exe 均未做 Authenticode 代码签名，首次下载运行可能出现 Windows SmartScreen「未知发布者」提示。
+
+**关键点**：[app/paths.py](app/paths.py) 区分程序/只读资源目录（`app_dir()` / `resource_dir()`）与用户数据目录（`user_data_dir()`）；[app/userData.py](app/userData.py) 在每次 `build_window()` 开始时保证用户数据目录就绪（必要时迁移或生成默认角色），然后才读取设置与角色。PyInstaller exe 目录必须包含只读资源 `data\lang`、`data\icon.png`、`data\LICENSE`。
 
 ### 打包 Android APK
 
@@ -125,13 +157,17 @@ CharactersBirthday/
 │   ├── theme.py                # 配色与字号常量
 │   ├── appInfo.py              # 版本号与仓库地址（「关于」页使用）
 │   ├── remainDays.py           # 剩余天数、下次生日时刻、秒级倒计时
-│   ├── fileOperations.py       # 读取 data/ 下的 JSON
-│   ├── settings.py             # 桌面版用户设置持久化（界面语言 → data/settings.json）
-│   ├── paths.py                # 定位程序目录，兼容源码运行与 PyInstaller
-│   └── translator.py           # 读取 data/lang/*.json 并填充占位符
-├── data/                       # 角色生日、角色名、三语文案、应用图标（icon.png）
-├── build.bat                   # PyInstaller 一键打包
-├── CharactersBirthday.spec     # PyInstaller 配置（onedir + windowed）
+│   ├── fileOperations.py       # 读写 %APPDATA%\CharactersBirthday 下的角色/收藏 JSON
+│   ├── settings.py             # 桌面版用户设置持久化（界面语言 → %APPDATA%\CharactersBirthday\settings.json）
+│   ├── paths.py                # 程序/只读资源目录、用户数据目录（%APPDATA%\CharactersBirthday）与旧数据目录定位
+│   ├── userData.py             # 首次启动：迁移旧版 data/ 用户数据、初始化默认角色
+│   ├── characterTransfer.py    # 角色数据 JSON 导出/导入（校验、合并、回滚）
+│   └── translator.py           # 读取只读资源 data/lang/*.json 并填充占位符
+├── data/                       # 仓库内的默认角色数据（源）、三语文案、应用图标（只读资源）
+├── build.bat                   # PyInstaller 一键打包（免安装目录）
+├── build_windows_installer.ps1 # PyInstaller + 便携 zip + Inno Setup 安装包一键构建
+├── installer/                  # Inno Setup 脚本、简体中文翻译、应用图标 app.ico
+├── CharactersBirthday.spec     # PyInstaller 配置（onedir + windowed + 图标）
 ├── LICENSE                     # MIT 许可证
 └── apk/                        # Android 版（Flet 独立工程）
     ├── main.py                 # Flet 主入口，复刻桌面版界面与交互
@@ -174,7 +210,7 @@ CharactersBirthday/
 
 ### 添加一个新角色
 
-**方式一：在程序里添加。** 点右上角「设置」→「角色设置」→「添加角色」，填写键名、角色名与生日后保存（APK 版是整页，顶部有返回箭头）。桌面版会立即把两个 JSON 写回 `data/`；APK 版则把自定义角色保存在设备本地存储里（不写内嵌的 `data.py`，卸载应用后随之清除）。两者保存后都会立刻刷新界面并选中新角色，页面保持打开，方便连续添加。
+**方式一：在程序里添加。** 点右上角「设置」→「角色设置」→「添加角色」，填写键名、角色名与生日后保存（APK 版是整页，顶部有返回箭头）。桌面版会立即把两个 JSON 写回 `%APPDATA%\CharactersBirthday\`；APK 版则把自定义角色保存在设备本地存储里（不写内嵌的 `data.py`，卸载应用后随之清除）。两者保存后都会立刻刷新界面并选中新角色，页面保持打开，方便连续添加。
 
 - 键名必填且不能与已有键重复；角色名可以留空，此时显示名直接用键名。
 - 生日支持 `MM-DD`、`M-D`、`MM/DD`、`MM.DD` 等写法，保存时统一规范为 `MM-DD`；`02-29` 合法。
@@ -187,7 +223,7 @@ JSON 的书写顺序无关紧要 —— 程序启动时会按剩余天数重新�
 
 点右上角「设置」→「角色设置」→「修改角色信息」，先在搜索框输入键名或角色名筛选，点结果（或按回车）选中角色，下面的键名 / 角色名 / 生日会预填当前值；改完点「保存」即可。改键名相当于重命名（旧键名不再存在），键名不能与其它角色重复。
 
-- **桌面版**：直接改写 `data/` 里的两个 JSON；保存后主界面立即刷新并选中该角色，编辑页保持打开并回填修改后的信息。
+- **桌面版**：直接改写 `%APPDATA%\CharactersBirthday\` 里的两个 JSON；保存后主界面立即刷新并选中该角色，编辑页保持打开并回填修改后的信息。
 - **APK 版**：包内的 `data.py` 改不了，修改会写进设备本地存储的 `edited_characters`（`{"键名": {"name": "显示名", "birthday": "MM-DD"}}`），启动时读回来覆盖内存数据；应用内添加的自定义角色则直接更新 `custom_characters`。
 
 ### 删除角色
@@ -206,14 +242,14 @@ JSON 的书写顺序无关紧要 —— 程序启动时会按剩余天数重新�
 
 点右上角「设置」→ 菜单最下方红色「恢复初始设置」，确认后把应用恢复到初始状态：
 
-- 删除在当前设备上添加的角色：桌面版用随软件分发的默认数据 [app/defaultData.py](app/defaultData.py) 覆写 `data/characters_birthday_data.json` 与 `data/characters_name.json`；APK 清空本地存储的 `custom_characters`
-- 清除全部收藏：桌面版删除 `data/favorites.json`；APK 清空 `favorite_characters`
+- 删除在当前设备上添加的角色：桌面版用随软件分发的默认数据 [app/defaultData.py](app/defaultData.py) 覆写 `%APPDATA%\CharactersBirthday\characters_birthday_data.json` 与 `characters_name.json`；APK 清空本地存储的 `custom_characters`
+- 清除全部收藏：桌面版删除 `%APPDATA%\CharactersBirthday\favorites.json`；APK 清空 `favorite_characters`
 - 撤销对默认角色的键名 / 角色名 / 生日修改，并还原被删除的默认角色（APK 清空 `edited_characters` 与 `deleted_characters`，再用内置 `data.py` 的默认值重建内存数据）
 - 关闭开发者模式、恢复真实时间（开发者模式属于设置，初始为关闭）
 - **语言设置保持不变**：当前界面是中文 / English / 日本語，恢复后仍保持同一种语言（标题、按钮、成功/失败提示都用当前语言）
 - 桌面版把三个文件按原字节备份，写盘中途失败会回滚并弹出「恢复初始设置失败：…」；APK 写入本地存储失败同样弹出失败提示，内存状态保持不变
 - 成功后弹出「已恢复初始设置…」，主页回到默认角色与最近生日 Top 5，并默认选中最近生日的角色；APK 会撤掉已不存在角色（自定义 / 改名）的系统生日闹钟并按默认角色重新排期
-- 此操作不可撤销（如需保留自定义角色，请先手动备份 `data/`）
+- 此操作不可撤销（如需保留自定义角色，请先手动备份 `%APPDATA%\CharactersBirthday\`）
 
 ### 导出 / 导入角色数据
 
@@ -254,11 +290,11 @@ JSON 的书写顺序无关紧要 —— 程序启动时会按剩余天数重新�
 **语言选择的保存（桌面版 / APK）**
 
 桌面版：
-- 在「设置 → 语言设置」点选语言后，立即原子写入 `data/settings.json`（格式如 `{"language": "en"}`）；退出后重新打开 exe 会自动读取并保持上次的语言
+- 在「设置 → 语言设置」点选语言后，立即原子写入 `%APPDATA%\CharactersBirthday\settings.json`（格式如 `{"language": "en"}`）；退出后重新打开 exe 会自动读取并保持上次的语言
 - 读取时文件不存在、内容损坏或语言值不受支持（只接受 `zh` / `en` / `ja`）都会回退到中文，不会阻止程序启动
-- `data/settings.json` 是用户本地设置，不随仓库分发（已在 `.gitignore` 忽略）；「恢复初始设置」只重置角色数据与收藏，**不会改动该文件**，所以语言仍会保留
+- `%APPDATA%\CharactersBirthday\settings.json` 是用户本地设置，不随仓库分发；「恢复初始设置」只重置角色数据与收藏，**不会改动该文件**，所以语言仍会保留
 - 写盘失败（例如程序目录没有写权限）时弹出「语言已切换，但保存语言设置失败…」提示：本次运行仍切到新语言，但退出后不会保留；旧的设置文件保持不变
-- 想手动恢复默认中文：关闭程序后删除 `data/settings.json` 即可
+- 想手动恢复默认中文：关闭程序后删除 `%APPDATA%\CharactersBirthday\settings.json` 即可
 
 APK：
 - 在「设置 → 语言设置」点选语言后，立即把 `zh` / `en` / `ja` 写入设备 SharedPreferences 的 `app_language` 键；退出重进（包括强制停止后重新打开）会在启动时与角色数据一起读回，并刷新全部界面文案、倒计时徽章与生日提醒文案，保持上次的语言
@@ -282,7 +318,7 @@ APK：
 | 被忽略 | 原因 |
 | --- | --- |
 | `/build/` | PyInstaller 中间产物（`.toc`、`PYZ`、中间 exe 等） |
-| `/dist/` | 打包好的 exe 目录与发布 zip |
+| `/dist/` | 打包好的 exe 目录、便携 zip 与 Windows 安装包 setup.exe |
 | `/apk/build/` | `flet build` 生成的 Android 工程，体积可达 1 GB 以上 |
 | `__pycache__/`、`*.py[cod]` | Python 字节码缓存 |
 | `.idea/`、`.venv/` | IDE 配置与虚拟环境 |

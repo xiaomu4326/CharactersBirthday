@@ -25,7 +25,7 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Full selection | A read-only dropdown lists every character, ordered by upcoming birthday as well |
 | Today's birthdays highlighted | At 0 days the badge turns warm `#D08770` and reads "Today"; 1 day reads "Tomorrow" |
 | Automatic midnight rollover | After midnight the cards are rebuilt and the date and labels refreshed — no restart needed |
-| Three languages | Settings → Language settings: pick 中文 / English / 日本語; applies immediately and refreshes all texts. **The choice is saved and kept after exit and relaunch**: the desktop build writes `data/settings.json`, the APK writes the `app_language` key in device storage (missing, corrupt or unsupported values fall back to Chinese) |
+| Three languages | Settings → Language settings: pick 中文 / English / 日本語; applies immediately and refreshes all texts. **The choice is saved and kept after exit and relaunch**: the desktop build writes `%APPDATA%\CharactersBirthday\settings.json`, the APK writes the `app_language` key in device storage (missing, corrupt or unsupported values fall back to Chinese) |
 | Leap-day fallback | February 29 falls back to February 28 in non-leap years |
 | Fictional dates | In-setting birthdays like August 32 still count down, rolling over at midnight on September 1 |
 | HiDPI support | Calls `SetProcessDpiAwareness(1)` on Windows so the UI stays crisp |
@@ -33,14 +33,14 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Settings page | The "Settings" button in the top-right opens three groups: "Character settings" (add / edit / manage favorites / delete), "Language settings", "Developer mode" and "About" |
 | Full pages (APK only) | Every settings page (menu / character settings / language settings / add / delete / about) is a **full page** (back arrow in the app bar, Android back walks the stack), no longer floating dialogs over the main screen |
 | About page | App icon, short description, version number, license info (code MIT · data CC0 1.0), an **AI-generated note (model: DeepSeek Flash / deepseek-flash)** and a link to the GitHub repository (opens in the browser) |
-| Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `data/` while the APK stores it on the device |
-| Edit character info | Settings → Character settings → "Edit character": search and pick a character, then change key / name / birthday (changing the key renames it); the desktop build rewrites `data/`, the APK keeps the edit in device storage |
-| Delete characters in-app | Settings → Character settings → "Delete character": search and pick a character and confirm; the desktop build removes it from `data/`, while the APK records a tombstone so it stays hidden after a restart |
+| Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `%APPDATA%\CharactersBirthday\` while the APK stores it on the device |
+| Edit character info | Settings → Character settings → "Edit character": search and pick a character, then change key / name / birthday (changing the key renames it); the desktop build rewrites the files under `%APPDATA%\CharactersBirthday\`, the APK keeps the edit in device storage |
+| Delete characters in-app | Settings → Character settings → "Delete character": search and pick a character and confirm; the desktop build removes it from `%APPDATA%\CharactersBirthday\`, while the APK records a tombstone so it stays hidden after a restart |
 | Character search in settings | The character pickers in Edit character, Delete character and Add favorite are now **search boxes** instead of dropdowns: type a key or display name to filter instantly (case-, width- and diacritic-insensitive), then click a result or press Enter to select it. The box clears and shows "Selected: name · key"; unmatched queries show "No matching characters". Desktop lists up to 5 results with a scrollbar; the APK shows a count line and, when there are more than 5 matches, a fixed ~5-row results area that scrolls internally (hint "Found N — scroll for more, click to select"); 5 or fewer matches use natural height |
-| Restore initial settings | The red "Restore initial settings" button at the bottom of the Settings menu: after confirmation it removes added characters, clears favorites, reverts edits and restores deleted default characters, turns developer mode off and returns to real time; **the language setting is kept unchanged**. Desktop overwrites `data/` from the built-in defaults in `app/defaultData.py` and deletes `data/favorites.json`; the APK clears `custom_characters` / `deleted_characters` / `edited_characters` / `favorite_characters` in device storage and rebuilds from the defaults in `data.py`. Write failures show an error and roll back on desktop; success shows a completion dialog. This cannot be undone |
+| Restore initial settings | The red "Restore initial settings" button at the bottom of the Settings menu: after confirmation it removes added characters, clears favorites, reverts edits and restores deleted default characters, turns developer mode off and returns to real time; **the language setting is kept unchanged**. Desktop overwrites the character JSON files under `%APPDATA%\CharactersBirthday` from the built-in defaults in `app/defaultData.py` and deletes `favorites.json` there; the APK clears `custom_characters` / `deleted_characters` / `edited_characters` / `favorite_characters` in device storage and rebuilds from the defaults in `data.py`. Write failures show an error and roll back on desktop; success shows a completion dialog. This cannot be undone |
 | Empty-state quick add | When every character is deleted (0 characters), the home preview shows a hint line "Tap here to add a character" with an accent "＋ Add character" button underneath. Clicking it jumps straight to Settings → Character settings → Add character (desktop opens the Add character page directly and Back / Esc walks back to Character settings then Settings; the APK pushes the three pages so the system Back key unwinds them one by one). The hint and button follow the active language, disappear once the first character is created, and reappear when the last character is deleted |
 | Operation prompts | Finishing an add / edit / delete shows a dialog whether it succeeded or failed (native message box on desktop, in-app dialog on the APK) |
-| Favorites section | Tap "☆ Favorite" on the detail card to toggle. Favorites get their own section above the home Top 5 (header "★ Favorites · N · Click a card to select", names prefixed with ★, ordered by upcoming birthday among themselves, all shown even beyond five). It does **not affect the Top 5 below**: that always stays the five characters with the nearest birthday overall. A favorited character that belongs to the Top 5 appears in both sections (the Top 5 copy has no ★, and selection highlighting stays in sync); the favorites section disappears when nothing is favorited. Favorites are also listed first in the dropdown. **Manage**: Settings → Character settings → Manage favorites lets you view the current favorites (ordered by upcoming birthday) and "Remove favorite", or search and pick a non-favorite below and tap "☆ Favorite" to add it; the list shows up to 7 rows with a scrollbar, and when every character is favorited it says "All characters are already favorites". Desktop stores them in `data/favorites.json`, APK in device storage `favorite_characters`; deleting a character also removes its favorite |
+| Favorites section | Tap "☆ Favorite" on the detail card to toggle. Favorites get their own section above the home Top 5 (header "★ Favorites · N · Click a card to select", names prefixed with ★, ordered by upcoming birthday among themselves, all shown even beyond five). It does **not affect the Top 5 below**: that always stays the five characters with the nearest birthday overall. A favorited character that belongs to the Top 5 appears in both sections (the Top 5 copy has no ★, and selection highlighting stays in sync); the favorites section disappears when nothing is favorited. Favorites are also listed first in the dropdown. **Manage**: Settings → Character settings → Manage favorites lets you view the current favorites (ordered by upcoming birthday) and "Remove favorite", or search and pick a non-favorite below and tap "☆ Favorite" to add it; the list shows up to 7 rows with a scrollbar, and when every character is favorited it says "All characters are already favorites". Desktop stores them in `%APPDATA%\CharactersBirthday\favorites.json`, APK in device storage `favorite_characters`; deleting a character also removes its favorite |
 | Developer mode | Settings → Developer mode: once enabled, a "Test time" bar appears at the bottom of the main page — spin the year / month / day / hour / minute / second wheels to change the time (use the mouse wheel or drag the wheels on desktop), or shift by days/hours with the quick buttons / tap "Reset to now". The test time only affects this app's current time, countdown, Today/Tomorrow badges and birthday ordering; character data and the system clock are untouched. Turn developer mode off or restart the app to return to the real time |
 
 The UI uses the soft Nord palette (defined in [app/theme.py](app/theme.py)) — clear contrast without being harsh:
@@ -75,18 +75,50 @@ python main.py
 
 > The font is hard-coded to `Microsoft YaHei UI` and DPI handling goes through `ctypes`, so the desktop build targets Windows.
 
-### Build a portable exe
+### Windows desktop: installer and portable zip
 
-Double-click [build.bat](build.bat), or run it manually:
+Recommended one-shot build (requires PyInstaller and Inno Setup 6):
 
-```bat
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name CharactersBirthday main.py
-xcopy /E /I /Y data "dist\CharactersBirthday\data"
+```powershell
+pwsh -File build_windows_installer.ps1
+# If Inno Setup is not in a default location: -Iscc "C:\...\ISCC.exe"
 ```
 
-The output lands in `dist\CharactersBirthday\`; the whole folder can be copied anywhere and run from there.
+The script reads the version from [app/appInfo.py](app/appInfo.py) and produces:
 
-**Key detail**: `data\` must sit next to the exe. After packaging, [app/paths.py](app/paths.py) detects how it is running through `sys.frozen` — when frozen it uses the directory of `sys.executable`, when running from source the parent of `app/` (the project root). Both modes share the same relative-path logic, so always ship `data` inside the exe folder.
+- `dist\CharactersBirthday-v<version>-win64-setup.exe`: standard Inno Setup installer (Chinese wizard by default, English available). Installs by default to `C:\Program Files\CharactersBirthday`, requesting administrator privileges; creates Start Menu shortcuts (optional desktop shortcut), includes an uninstaller and an optional launch-after-install action. About 11 MB.
+- `dist\CharactersBirthday-v<version>-win64.zip`: portable ZIP (about 13 MB), kept as an alternative. User data still goes to `%APPDATA%\CharactersBirthday`, never to the program folder.
+- `dist\CharactersBirthday\`: PyInstaller onedir directory with read-only resources staged and ready to run.
+
+**Only read-only resources live in the program folder**: the packaged `dist\CharactersBirthday\data\` contains just `lang\`, `icon.png` and `LICENSE`; character data and settings are not shipped with the app. Source runs, the ZIP and the installed build all initialize defaults from `app/defaultData.py`.
+
+> The legacy `build.bat` still builds the portable PyInstaller folder only; it uses the same `CharactersBirthday.spec` (with icon) and copies only the read-only resources.
+
+### User data folder and legacy data migration
+
+The desktop build stores per-user writable data in:
+
+```
+%APPDATA%\CharactersBirthday\
+├── characters_birthday_data.json   # current character birthdays
+├── characters_name.json            # current display names
+├── favorites.json                  # favorite keys (may be absent when empty)
+├── settings.json                   # UI language etc. (may be absent if never changed)
+└── .initialized                    # first-run migration/initialization marker
+```
+
+- Read-only resources (`lang/*.json`, `icon.png`, `LICENSE`) are read from `<install dir>\data`; the app can switch languages, add/edit/delete characters, manage favorites and restore initial settings even when installed under read-only Program Files.
+- Each Windows user has an independent `%APPDATA%\CharactersBirthday`; it can be overridden with the `CHARACTERSBIRTHDAY_DATA_DIR` environment variable (tests / advanced use).
+- **First-run migration** (when `.initialized` does not exist yet) looks for legacy data in this order:
+  1. environment variable `CHARACTERSBIRTHDAY_LEGACY_DATA_DIR` (tests / advanced use);
+  2. `legacy_data_source.txt` written by the installer: the optional "Old character data" wizard page lets you browse to the old portable `data` folder (or the old program folder); the installer only records the path and the app reads it on first launch; silent installs can pass `/LEGACY_DATA=<path>`;
+  3. `<program dir>\data\` (old portable ZIP layout), only files that actually exist there.
+- Migration copies only the existing files among `characters_birthday_data.json`, `characters_name.json`, `favorites.json` and `settings.json` into `%APPDATA%\CharactersBirthday`. It **never modifies or deletes the old folder** and never overwrites same-named files already present in the user folder. It then writes `.initialized` and never migrates again (so clearing favorites or changing language cannot be undone by stale legacy files). Without legacy data, two character JSON files are initialized from `app/defaultData.py` (31 defaults). The installer writes its pointer file in the system ANSI code page (GBK on Chinese Windows); the app accepts UTF-8 / GBK / system ANSI.
+- If the old portable data is somewhere else and was not selected during installation, export character JSON from the old build and import it via "Export / Import character data" in the new build.
+- **Uninstall** removes only the program folder, shortcuts and uninstall entry by default; it keeps characters/favorites/settings in `%APPDATA%\CharactersBirthday`. Delete that folder manually after uninstalling if you want everything removed (export a backup first).
+- Installer sources live in [installer/CharactersBirthday.iss](installer/CharactersBirthday.iss) (Chinese translation `installer/ChineseSimplified.isl`, icon [installer/app.ico](installer/app.ico) generated from `data/icon.png`). Neither the installer nor the exe is Authenticode-signed yet, so Windows SmartScreen may show an "Unknown publisher" warning on first download/run.
+
+**Key detail**: [app/paths.py](app/paths.py) separates the program/read-only resource directory (`app_dir()` / `resource_dir()`) from the user data directory (`user_data_dir()`); [app/userData.py](app/userData.py) prepares user data (migrating or creating defaults) at the start of `build_window()` before settings and characters are read. A PyInstaller build must contain the read-only resources `data\lang`, `data\icon.png`, `data\LICENSE`.
 
 ### Build the Android APK
 
@@ -125,13 +157,17 @@ CharactersBirthday/
 │   ├── theme.py                # Color and font-size constants
 │   ├── appInfo.py              # Version and repository URL (used by the "About" page)
 │   ├── remainDays.py           # Remaining days, next-birthday instant, second-level countdown
-│   ├── fileOperations.py       # Reads the JSON files under data/
-│   ├── settings.py             # Desktop user settings persistence (UI language → data/settings.json)
-│   ├── paths.py                # Locates the app directory; works from source and under PyInstaller
-│   └── translator.py           # Loads data/lang/*.json and fills placeholders
-├── data/                       # Birthdays, display names, translations, app icon (icon.png)
-├── build.bat                   # One-command PyInstaller build
-├── CharactersBirthday.spec     # PyInstaller config (onedir + windowed)
+│   ├── fileOperations.py       # Read/write character & favorite JSON under %APPDATA%\CharactersBirthday
+│   ├── settings.py             # Desktop settings persistence (UI language → %APPDATA%\CharactersBirthday\settings.json)
+│   ├── paths.py                # Program/read-only resource dir, user data dir (%APPDATA%\CharactersBirthday), legacy dir
+│   ├── userData.py             # First-run migration of legacy data/ user files; init default characters
+│   ├── characterTransfer.py    # Character JSON export/import (validation, merge, rollback)
+│   └── translator.py           # Read read-only resource data/lang/*.json and fill placeholders
+├── data/                       # Bundled default character data (source), three language JSONs, app icon
+├── build.bat                   # PyInstaller one-shot build (portable directory)
+├── build_windows_installer.ps1 # PyInstaller + portable ZIP + Inno Setup installer build
+├── installer/                  # Inno Setup script, Simplified Chinese translation, app.ico
+├── CharactersBirthday.spec     # PyInstaller config (onedir + windowed + icon)
 ├── LICENSE                     # MIT license
 └── apk/                        # Android version (standalone Flet project)
     ├── main.py                 # Flet entry point; mirrors the desktop UI and interactions
@@ -187,7 +223,7 @@ The order of entries in the JSON files does not matter — everything is re-sort
 
 Open **Settings** → **Character settings** → **Edit character**, type a key or name into the search box and click a result (or press Enter) to select the character — the key / name / birthday fields are prefilled with its current values — change what you need and press **Save**. Changing the key renames the character (the old key disappears); a key must not collide with another character.
 
-- **Desktop**: the two JSON files under `data/` are rewritten in place; after saving, the main screen refreshes and selects that character, and the edit page stays open with the updated values.
+- **Desktop**: the two JSON files under `%APPDATA%\CharactersBirthday\` are rewritten in place; after saving, the main screen refreshes and selects that character, and the edit page stays open with the updated values.
 - **APK**: the packaged `data.py` cannot be rewritten, so edits are stored on the device in `edited_characters` (`{"key": {"name": "display name", "birthday": "MM-DD"}}`) and re-applied to memory at startup; characters added in-app are updated directly in `custom_characters`.
 
 ### Deleting a character
@@ -206,14 +242,14 @@ Open **Settings** → **Character settings** → **Delete character**, type a ke
 
 Open **Settings** → the red **Restore initial settings** button at the bottom, confirm, and the app returns to its initial state:
 
-- Characters added on this device are removed: desktop overwrites `data/characters_birthday_data.json` and `data/characters_name.json` from the bundled defaults in [app/defaultData.py](app/defaultData.py); the APK clears `custom_characters` in device storage
-- All favorites are cleared: desktop deletes `data/favorites.json`; the APK clears `favorite_characters`
+- Characters added on this device are removed: desktop overwrites `%APPDATA%\CharactersBirthday\characters_birthday_data.json` and `characters_name.json` from the bundled defaults in [app/defaultData.py](app/defaultData.py); the APK clears `custom_characters` in device storage
+- All favorites are cleared: desktop deletes `%APPDATA%\CharactersBirthday\favorites.json`; the APK clears `favorite_characters`
 - Key / name / birthday edits of default characters are reverted and deleted default characters come back (the APK clears `edited_characters` and `deleted_characters`, then rebuilds memory from the defaults in `data.py`)
 - Developer mode is turned off and the real time is restored (developer mode is a setting whose initial state is off)
 - **The language setting is kept**: whatever language is active (中文 / English / 日本語) stays active, including titles, buttons and success/failure messages
 - Desktop backs up all three files byte-for-byte and rolls back if writing fails, showing "Failed to restore initial settings: …"; the APK shows the same failure dialog on a storage write error and keeps its in-memory state unchanged
 - On success a completion dialog appears, the home screen shows the default characters and Top 5 again, and the nearest-birthday character is selected. The APK also cancels scheduled birthday alarms for characters that no longer exist (custom / renamed keys) and reschedules alarms for the default characters
-- This cannot be undone (back up `data/` first if you want to keep custom characters)
+- This cannot be undone (back up `%APPDATA%\CharactersBirthday\` first if you want to keep custom characters)
 
 ### Export / Import character data
 
@@ -254,11 +290,11 @@ Entry: **Settings → Character settings → Export / Import character data**. T
 **Persisting the language choice (desktop / APK)**
 
 Desktop:
-- Choosing a language in Settings → Language settings atomically writes `data/settings.json` (for example `{"language": "en"}`); relaunching the exe reads it back and keeps the last language
+- Choosing a language in Settings → Language settings atomically writes `%APPDATA%\CharactersBirthday\settings.json` (for example `{"language": "en"}`); relaunching the exe reads it back and keeps the last language
 - If the file is missing, corrupt, or holds an unsupported value (only `zh` / `en` / `ja` are accepted), the app falls back to Chinese without blocking startup
-- `data/settings.json` is a local user preference and is not shipped with the repository (it is ignored by `.gitignore`). **Restore initial settings** only resets character data and favorites and never touches this file, so the language is kept
+- `%APPDATA%\CharactersBirthday\settings.json` is a local user preference and is not shipped with the repository. **Restore initial settings** only resets character data and favorites and never touches this file, so the language is kept
 - If saving fails (for example the program folder is read-only), a dialog says the language was switched but could not be saved: the new language applies to this session only and will not be kept after exit; the previous settings file stays intact
-- To reset back to Chinese manually, close the app and delete `data/settings.json`
+- To reset back to Chinese manually, close the app and delete `%APPDATA%\CharactersBirthday\settings.json`
 
 APK:
 - Choosing a language in Settings → Language settings immediately writes `zh` / `en` / `ja` to the `app_language` key in device SharedPreferences. On relaunch (including after a force-stop) the app reads it back together with character data during startup and refreshes all texts, countdown badges and birthday-reminder wording, keeping the last language
@@ -282,7 +318,7 @@ The repository **only tracks source code**; everything a build produces is exclu
 | Ignored | Reason |
 | --- | --- |
 | `/build/` | PyInstaller intermediates (`.toc`, `PYZ`, staged exe, …) |
-| `/dist/` | Packaged exe folder and release zips |
+| `/dist/` | Packaged exe folder, portable ZIP and Windows setup.exe installer |
 | `/apk/build/` | The Android project generated by `flet build`; can exceed 1 GB |
 | `__pycache__/`, `*.py[cod]` | Python bytecode cache |
 | `.idea/`, `.venv/` | IDE settings and virtualenv |

@@ -1,4 +1,4 @@
-"""桌面版用户设置的持久化：读写 data/settings.json。
+"""桌面版用户设置的持久化：读写 %APPDATA%\\CharactersBirthday\\settings.json。
 
 目前保存的内容：
 - language: "zh" / "en" / "ja"（界面语言；退出重进后保留）
@@ -19,8 +19,8 @@ SUPPORTED_LANGUAGES = ("zh", "en", "ja")
 
 
 def settings_file():
-    """返回设置文件的绝对路径：data/settings.json（与 exe / 源码根目录同级）。"""
-    return os.path.join(paths.data_dir(), "settings.json")
+    """返回设置文件的绝对路径：<用户数据目录>/settings.json。"""
+    return os.path.join(paths.user_data_dir(), "settings.json")
 
 
 def load_language():
@@ -39,7 +39,7 @@ def load_language():
 
 
 def save_language(language):
-    """把界面语言保存到 data/settings.json。
+    """把界面语言保存到 <用户数据目录>/settings.json。
 
     - 原子写入：先写同目录临时文件再 os.replace，避免写一半留下损坏的设置文件；
     - 保留 settings.json 中已有的其它键（为以后的设置项留余地）；

@@ -6,8 +6,8 @@ from . import defaultData, paths
 
 
 def _data_file(relative_path):
-    """返回 data 目录下某个文件的绝对路径。"""
-    return os.path.join(paths.data_dir(), relative_path)
+    """返回当前用户数据目录（%APPDATA%\\CharactersBirthday）下某个文件的绝对路径。"""
+    return os.path.join(paths.user_data_dir(), relative_path)
 
 
 #查询所有角色的生日
@@ -46,9 +46,10 @@ def _newline_style(path):
 
 
 def _write_json(relative_path, data):
-    """把数据原子地写回 data 目录：先写临时文件再替换，避免写到一半损坏原文件。"""
+    """把数据原子地写回用户数据目录：先写临时文件再替换，避免写到一半损坏原文件。"""
     target = _data_file(relative_path)
     directory = os.path.dirname(target)
+    os.makedirs(directory, exist_ok=True)
     fd, temp_path = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline=_newline_style(target)) as file:

@@ -1,14 +1,19 @@
 @echo off
-REM æ‰“åŒ… CharactersBirthday ä¸ºå¤šæ–‡ä»¶ exeï¼Œå¹¶æŠŠ data ç›®å½•æ”¾åˆ° exe åŒçº§
+REM ´ò°ü CharactersBirthday ÎªÃâ°²×°¶àÎÄ¼şÄ¿Â¼£¨Ê¹ÓÃÓë°²×°°üÏàÍ¬µÄ spec ÓëÍ¼±ê£©
+REM ÓÃ»§Êı¾İ²»·ÅÔÚ³ÌĞòÄ¿Â¼£¬¶øÊÇĞ´Èë %APPDATA%\CharactersBirthday
 cd /d "%~dp0"
 
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name CharactersBirthday main.py
+python -m PyInstaller --noconfirm --clean CharactersBirthday.spec
 if errorlevel 1 exit /b 1
 
-REM å°† data ç›®å½•å¤åˆ¶åˆ° exe åŒçº§ï¼ˆdist\CharactersBirthday\ï¼‰
-xcopy /E /I /Y data "dist\CharactersBirthday\data" >nul
+REM data Ö»·ÅÖ»¶Á×ÊÔ´£¨ÓïÑÔ¡¢Í¼±ê¡¢Ğí¿É£©£¬²»·Å½ÇÉ«Êı¾İÓëÉèÖÃ
+if not exist "dist\CharactersBirthday\data\lang" mkdir "dist\CharactersBirthday\data\lang"
+xcopy /E /I /Y "data\lang" "dist\CharactersBirthday\data\lang" >nul
+copy /Y "data\icon.png" "dist\CharactersBirthday\data\icon.png" >nul
+copy /Y "data\LICENSE" "dist\CharactersBirthday\data\LICENSE" >nul
 
 echo.
-echo æ‰“åŒ…å®Œæˆï¼šdist\CharactersBirthday\
-echo æ•´ä¸ª dist\CharactersBirthday æ–‡ä»¶å¤¹å¯æ•´ä½“å¤åˆ¶åˆ°ä»»æ„ä½ç½®è¿è¡Œã€‚
+echo ´ò°üÍê³É£ºdist\CharactersBirthday\
+echo ÓÃ»§Êı¾İ±£´æÔÚ %APPDATA%\CharactersBirthday¡£
+echo ÈçĞè±ê×¼°²×°°ü»ò±ãĞ¯ zip£¬ÇëÔËĞĞ build_windows_installer.ps1¡£
 pause

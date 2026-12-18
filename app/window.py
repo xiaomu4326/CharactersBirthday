@@ -9,7 +9,7 @@ import webbrowser
 from datetime import date, datetime
 from tkinter import filedialog, messagebox
 
-from . import appInfo, characterTransfer, clock, fileOperations, paths, remainDays, settings, theme
+from . import appInfo, characterTransfer, clock, fileOperations, paths, remainDays, settings, theme, userData
 from .wheelPicker import WheelColumn
 from .translator import Translator
 
@@ -26,8 +26,8 @@ LANG_NAMES = {"zh": "中文", "en": "English", "ja": "日本語"}
 
 
 def _load_app_icon(size=96):
-    """加载 data/icon.png 并缩放到大约 size 像素；文件缺失或格式不支持时返回 None。"""
-    path = os.path.join(paths.data_dir(), "icon.png")
+    """加载只读资源 data/icon.png 并缩放到大约 size 像素；缺失/格式不支持返回 None。"""
+    path = os.path.join(paths.resource_dir(), "icon.png")
     try:
         image = tk.PhotoImage(file=path)
     except Exception:
@@ -113,7 +113,9 @@ def _bind_click(widget, callback):
 def build_window():
     # 每次启动都从真实时间开始（开发者模式 / 测试时间只保留在本次运行中）
     clock.disable_dev_mode()
-    # 读取上次保存的界面语言（data/settings.json）；文件缺失/损坏时回退中文
+    # 首次启动：迁移旧版 data/ 用户数据到 %APPDATA%\CharactersBirthday，或初始化默认角色
+    userData.ensure_initialized()
+    # 读取上次保存的界面语言（%APPDATA%\CharactersBirthday\settings.json）；缺失/损坏回退中文
     try:
         translator = Translator(settings.load_language())
     except (OSError, ValueError):

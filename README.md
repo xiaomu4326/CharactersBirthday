@@ -32,7 +32,7 @@
 | 生日提醒（仅 APK） | 生日当天 **09:00** 推送系统通知；用 AlarmManager 提前排好闹钟，App 不在前台甚至被杀掉也能响，每个角色排未来 2 次 |
 | 设置页 | 右上角「设置」分三类：「角色设置」（添加 / 修改 / 收藏角色管理 / 删除角色）、「语言设置」、「开发者模式」、「关于」 |
 | 独立页面（仅 APK） | 设置相关的各个页面（菜单 / 角色设置 / 语言设置 / 添加 / 删除 / 关于）都是**整页**（顶部返回箭头，Android 返回键可逐层退回），不再以小窗浮在主界面上 |
-| 关于页 | 应用图标、简介、版本号、许可证信息（代码 MIT · 数据 CC0 1.0）、**AI 生成注释（模型：DeepSeek Flash / deepseek-flash）**与指向 GitHub 仓库的链接（点击直接在浏览器打开） |
+| 关于页 | 应用图标、简介、版本号、许可证摘要（代码 MIT · 数据 CC0 1.0）、可折叠展开的 **MIT License 全文**（默认收起，点「▶ 查看 MIT License 全文」展开只读可滚动全文，再点「▼ 收起 MIT License 全文」收起）、**AI 生成注释（模型：DeepSeek Flash / deepseek-flash）**与指向 GitHub 仓库的链接（点击直接在浏览器打开） |
 | 应用内添加角色 | 设置 → 角色设置 →「添加角色」填键名 / 角色名 / 生日；桌面版写回 `%APPDATA%\CharactersBirthday\`，APK 存入设备本地存储 |
 | 修改角色信息 | 设置 → 角色设置 →「修改角色信息」搜索并选定角色后改键名 / 角色名 / 生日（改键名即重命名）；桌面版写回 `%APPDATA%\CharactersBirthday\`，APK 把修改存进设备本地存储 |
 | 应用内删除角色 | 设置 → 角色设置 →「删除角色」搜索并选定角色后确认；桌面版同步删除 `%APPDATA%\CharactersBirthday\` 中的记录，APK 记下「墓碑」后重启也不再显示 |
@@ -156,6 +156,7 @@ CharactersBirthday/
 │   ├── window.py               # 界面组装：标题栏 / 下拉框 / 详情倒计时 / Top5 卡片 / 滚动区
 │   ├── theme.py                # 配色与字号常量
 │   ├── appInfo.py              # 版本号与仓库地址（「关于」页使用）
+│   ├── mitLicense.py           # MIT License 全文（「关于」页折叠展示）
 │   ├── remainDays.py           # 剩余天数、下次生日时刻、秒级倒计时
 │   ├── fileOperations.py       # 读写 %APPDATA%\CharactersBirthday 下的角色/收藏 JSON
 │   ├── settings.py             # 桌面版用户设置持久化（界面语言 → %APPDATA%\CharactersBirthday\settings.json）
@@ -169,9 +170,22 @@ CharactersBirthday/
 ├── installer/                  # Inno Setup 脚本、简体中文翻译、应用图标 app.ico
 ├── CharactersBirthday.spec     # PyInstaller 配置（onedir + windowed + 图标）
 ├── LICENSE                     # MIT 许可证
-└── apk/                        # Android 版（Flet 独立工程）
-    ├── main.py                 # Flet 主入口，复刻桌面版界面与交互
-    ├── data.py                 # 内嵌数据（规避 Android 资源目录解析问题）
+└── apk/                        # Android 版（Flet 独立工程；根入口 main.py + app/ 实现包）
+    ├── main.py                 # 极简入口（from app.birthdayApp import main 后 ft.run）
+    ├── app/                    # APK 的 Python 实现包（命名同桌面版 app/：camelCase，首字母小写）
+    │   ├── __init__.py
+    │   ├── birthdayApp.py      # BirthdayApp 控制器：组合各 Mixin、维护 state、启动应用
+    │   ├── homeView.py         # 主页控件/卡片/详情、语言切换持久化、每秒刷新
+    │   ├── settingsViews.py    # 设置菜单、收藏管理、语言、开发者入口、关于
+    │   ├── characterViews.py   # 添加 / 修改 / 删除角色子页
+    │   ├── transferView.py     # 导出/导入角色数据页、文件选择器、导入合并
+    │   ├── characterActions.py # 收藏、增删改、恢复初始设置、启动读回存储
+    │   ├── developer.py        # 开发者模式测试时间与控制条
+    │   ├── notifications.py    # 生日系统通知排期（AlarmManager）
+    │   ├── uiWidgets.py        # 通用页面骨架/按钮/搜索选择器/结果弹窗
+    │   ├── theme.py / constants.py / clock.py / birthdayCore.py / transfer.py / storage.py
+    │   └── data.py             # 内嵌数据（规避 Android 资源目录解析问题）
+    ├── logs/                   # APK 构建日志归档（*.log 被 .gitignore 忽略）
     ├── pyproject.toml          # 应用名、包名、通知依赖与权限
     ├── assets/icon.png         # 应用图标
     └── flet-template/          # 自定义 Android 构建模板（见下文）

@@ -32,7 +32,7 @@ Keep your favorite characters' birthdays in one small window — sorted by how s
 | Birthday reminder (APK only) | A system notification at **09:00** on the birthday; alarms are scheduled ahead through AlarmManager, so it fires even when the app is in the background or has been killed — two upcoming birthdays per character |
 | Settings page | The "Settings" button in the top-right opens three groups: "Character settings" (add / edit / manage favorites / delete), "Language settings", "Developer mode" and "About" |
 | Full pages (APK only) | Every settings page (menu / character settings / language settings / add / delete / about) is a **full page** (back arrow in the app bar, Android back walks the stack), no longer floating dialogs over the main screen |
-| About page | App icon, short description, version number, license info (code MIT · data CC0 1.0), an **AI-generated note (model: DeepSeek Flash / deepseek-flash)** and a link to the GitHub repository (opens in the browser) |
+| About page | App icon, short description, version number, license summary (code MIT · data CC0 1.0), a collapsible **full MIT License** (collapsed by default; click "▶ Show full MIT License" to expand a read-only scrollable view and "▼ Hide full MIT License" to collapse), an **AI-generated note (model: DeepSeek Flash / deepseek-flash)** and a link to the GitHub repository (opens in the browser on click) |
 | Add characters in-app | Settings → Character settings → "Add character": fill in key / name / birthday; the desktop build writes back to `%APPDATA%\CharactersBirthday\` while the APK stores it on the device |
 | Edit character info | Settings → Character settings → "Edit character": search and pick a character, then change key / name / birthday (changing the key renames it); the desktop build rewrites the files under `%APPDATA%\CharactersBirthday\`, the APK keeps the edit in device storage |
 | Delete characters in-app | Settings → Character settings → "Delete character": search and pick a character and confirm; the desktop build removes it from `%APPDATA%\CharactersBirthday\`, while the APK records a tombstone so it stays hidden after a restart |
@@ -156,6 +156,7 @@ CharactersBirthday/
 │   ├── window.py               # UI assembly: header / dropdown / detail countdown / Top-5 cards / scroll area
 │   ├── theme.py                # Color and font-size constants
 │   ├── appInfo.py              # Version and repository URL (used by the "About" page)
+│   ├── mitLicense.py           # Full MIT License text (collapsible on the About page)
 │   ├── remainDays.py           # Remaining days, next-birthday instant, second-level countdown
 │   ├── fileOperations.py       # Read/write character & favorite JSON under %APPDATA%\CharactersBirthday
 │   ├── settings.py             # Desktop settings persistence (UI language → %APPDATA%\CharactersBirthday\settings.json)
@@ -169,9 +170,22 @@ CharactersBirthday/
 ├── installer/                  # Inno Setup script, Simplified Chinese translation, app.ico
 ├── CharactersBirthday.spec     # PyInstaller config (onedir + windowed + icon)
 ├── LICENSE                     # MIT license
-└── apk/                        # Android version (standalone Flet project)
-    ├── main.py                 # Flet entry point; mirrors the desktop UI and interactions
-    ├── data.py                 # Embedded data (avoids Android asset-directory issues)
+└── apk/                        # Android version (standalone Flet project; root main.py entry + app/ implementation package)
+    ├── main.py                 # Minimal entry (imports app.birthdayApp.main, then ft.run)
+    ├── app/                    # APK Python package (same camelCase naming convention as desktop app/)
+    │   ├── __init__.py
+    │   ├── birthdayApp.py      # BirthdayApp controller: composes mixins, owns state, starts the app
+    │   ├── homeView.py         # Home widgets/cards/detail refresh, language persistence, per-second tick
+    │   ├── settingsViews.py    # Settings menu, favorites manager, language, developer entry, about
+    │   ├── characterViews.py   # Add / edit / delete character sub-pages
+    │   ├── transferView.py     # Export/import character data page, file picker, import merge
+    │   ├── characterActions.py # Favorites, add/edit/delete, restore defaults, startup storage load
+    │   ├── developer.py        # Developer-mode test clock and bottom control bar
+    │   ├── notifications.py    # Birthday system notification scheduling (AlarmManager)
+    │   ├── uiWidgets.py        # Shared page skeleton/buttons/search selector/result dialog
+    │   ├── theme.py / constants.py / clock.py / birthdayCore.py / transfer.py / storage.py
+    │   └── data.py             # Embedded data (avoids Android asset-directory issues)
+    ├── logs/                   # Archived APK build logs (*.log ignored by .gitignore)
     ├── pyproject.toml          # App name, package id, notification dependency and permissions
     ├── assets/icon.png         # App icon
     └── flet-template/          # Custom Android build template (see below)

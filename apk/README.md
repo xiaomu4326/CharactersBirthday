@@ -4,15 +4,35 @@
 
 ## 文件说明
 
+根目录的 `main.py` 只负责启动（与桌面版根目录 `main.py` 对应），其余 APK Python 实现都在 `app/` 包里；包内文件名采用与桌面版 `app/` 一致的 camelCase（首字母小写、后续单词首字母大写，如 `birthdayCore.py`、`homeView.py`）。
+
 | 文件 / 目录 | 说明 |
 | --- | --- |
-| `main.py` | Flet 主入口（`ft.run(main)`），复刻原版界面、配色、语言切换与每秒倒计时；支持应用内添加角色；倒计时为 0 天时发送**系统级通知** |
-| `data.py` | 内嵌数据（角色生日 / 日文名 / 三语言文案），内容与根目录 `data/*.json` 一致 |
-| `pyproject.toml` | Flet 打包元数据（应用名、包名、通知依赖、权限、自定义模板） |
+| `main.py` | 极简入口：从 `app.birthdayApp` 导入 `main` 并 `ft.run(main)` |
+| `app/` | APK 的 Python 实现包（对应桌面版 `app/`；包内使用相对导入） |
+| `app/__init__.py` | 包说明与模块清单 |
+| `app/birthdayApp.py` | `BirthdayApp` 控制器：组合各 Mixin、维护 `state`、创建首页/开发者控件并启动刷新、读回数据与通知权限请求 |
+| `app/homeView.py` | 主页控件、卡片/详情刷新、语言切换与持久化、每秒时钟刷新 |
+| `app/settingsViews.py` | 设置菜单、角色设置入口、收藏角色管理、语言设置、开发者模式入口、关于页 |
+| `app/characterViews.py` | 添加 / 修改 / 删除角色子页的 Flet 视图构建 |
+| `app/transferView.py` | 导出 / 导入角色数据页面、FilePicker 文件保存/选择、导入确认与合并 |
+| `app/characterActions.py` | 收藏、添加、修改、删除、恢复初始设置、启动时读回本地存储 |
+| `app/developer.py` | 开发者模式测试时间与主页底部控制条（滚轮/加减/重置） |
+| `app/notifications.py` | 系统通知初始化与生日提醒排期（AlarmManager 精确闹钟） |
+| `app/uiWidgets.py` | 通用 Flet 页面骨架、设置条目、操作按钮、角色搜索选择器与结果弹窗 |
+| `app/theme.py` | 配色、字号与描边（与桌面版 `app/theme.py` 对齐） |
+| `app/constants.py` | 三语选项、本地存储键、导出格式标识、通知参数 |
+| `app/clock.py` | 应用内时钟（开发者测试时间） |
+| `app/birthdayCore.py` | 生日解析、剩余天数/倒计时、排序、搜索、提醒时间/ID 等纯逻辑 |
+| `app/transfer.py` | 角色 JSON 导出文档生成与导入校验（与桌面版规则一致） |
+| `app/storage.py` | Flet 本地键值存储访问（兼容 SharedPreferences 服务与旧接口） |
+| `app/data.py` | 内嵌数据（角色生日 / 日文名 / 三语言文案 / MIT 全文），内容与根目录 `data/*.json` 保持一致 |
+| `logs/` | APK 构建日志归档目录（`*.log` 已被根 `.gitignore` 忽略，仅保留 `.gitkeep`） |
+| `pyproject.toml` | Flet 打包元数据（应用名、包名、通知依赖、权限、自定义模板；入口 `module = "main"`） |
 | `flet-template/` | 自定义构建模板：在官方模板基础上为 `flutter_local_notifications` 预置 core library desugaring + multidex + `desugar_jdk_libs` |
 
 > 数据内嵌为 Python 常量是为了规避 Android 上打包资源目录解析的兼容性问题，
-> 保证 APK 效果与桌面版一致。修改数据时请同步根目录 `data/*.json` 与 `data.py`。
+> 保证 APK 效果与桌面版一致。修改数据时请同步根目录 `data/*.json` 与 `apk/app/data.py`。
 
 ## 添加 / 删除角色
 
@@ -113,6 +133,9 @@
   在生成工程时就带好这些改动，`pyproject.toml` 通过 `tool.flet.template.url` 指向它。
 
 ## 打包命令
+
+> 建议把构建输出重定向到 `apk\logs\`（本目录历史构建日志已统一归档在这里，根目录不再堆放 `apk_build.log`）：
+> `pwsh -File build_apk_signed.ps1 ... *> logs\build_xxx.log`。
 
 在**本目录（`apk/`）**内执行（需要已安装 Flet CLI 与网络）：
 

@@ -4,6 +4,7 @@ description = "Character Birthday Countdown"
 version = "1.1.0"
 
 [tool.flet.app]
+# 入口为 apk/main.py（仅负责启动）；实现代码都在同级的 app/ 包内
 module = "main"
 
 [tool.flet]

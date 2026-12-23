@@ -229,7 +229,7 @@ The UI shows "DisplayName · EnglishName", and the English name doubles as the i
 - The key is required and must not collide with an existing one. The display name may be left empty — the key is then used as the name.
 - The birthday accepts `MM-DD`, `M-D`, `MM/DD`, `MM.DD` and similar; it is normalized to `MM-DD` on save. `02-29` is valid.
 
-**Option 2 — edit the JSON by hand.** Add the same key to **both** `characters_birthday_data.json` and `characters_name.json`; if you also maintain the APK build, sync `BIRTHDAYS` and `NAMES` in [apk/data.py](apk/data.py).
+**Option 2 — edit the JSON by hand.** Add the same key to **both** `characters_birthday_data.json` and `characters_name.json`; if you also maintain the APK build, sync `BIRTHDAYS` and `NAMES` in [apk/app/data.py](apk/app/data.py).
 
 The order of entries in the JSON files does not matter — everything is re-sorted by remaining days at startup.
 
@@ -321,9 +321,9 @@ APK:
 
 1. Create `data/lang/xx.json` (same keys as `zh.json`)
 2. `LANG_ORDER` and `LANG_NAMES` near the top of [app/window.py](app/window.py)
-3. APK: `LANG_ORDER` / `LANG_NAMES` in [apk/main.py](apk/main.py), plus `TRANSLATIONS` in [apk/data.py](apk/data.py)
+3. APK: `LANG_ORDER` / `LANG_NAMES` in [apk/app/constants.py](apk/app/constants.py), plus `TRANSLATIONS` in [apk/app/data.py](apk/app/data.py)
 
-> `birthday_notification` (the birthday notification text) is an APK-only key: it lives in `apk/data.py` and is not part of `data/lang/*.json`.
+> `birthday_notification` (the birthday notification text) is an APK-only key: it lives in `apk/app/data.py` and is not part of `data/lang/*.json`.
 
 ## Build artifacts and version control
 
@@ -353,7 +353,7 @@ The repository **only tracks source code**; everything a build produces is exclu
 - To check the midnight rollover: at the end of `app/window.py` there is a commented-out "simulate +1 day" test block (including a test button). Uncomment it temporarily and delete it once you are done.
 - To change colors or font sizes, edit [app/theme.py](app/theme.py) (desktop) and the constants with the same names at the top of [apk/main.py](apk/main.py) (APK).
 - `_make_date` / `_make_datetime` in both `app/remainDays.py` and `apk/main.py` implement the leap-day fallback — keep them in sync when changing either.
-- **The version number lives in three places** and must be kept in sync: [app/appInfo.py](app/appInfo.py) (desktop "About" page), `project.version` in [apk/pyproject.toml](apk/pyproject.toml) (packaging and APK version name), and `APP_VERSION` in [apk/data.py](apk/data.py) (APK "About" page).
+- **The version number lives in three places** and must be kept in sync: [app/appInfo.py](app/appInfo.py) (desktop "About" page), `project.version` in [apk/pyproject.toml](apk/pyproject.toml) (packaging and APK version name), and `APP_VERSION` in [apk/app/data.py](apk/app/data.py) (APK "About" page).
 
 ## Notes on the data
 
@@ -406,7 +406,7 @@ The data itself is dedicated to the public domain under CC0 1.0 and is free to r
 
 **Source code** is released under the [MIT License](LICENSE), Copyright (c) 2026 近江汐莉.
 
-**Character birthday data** (in `data/`, plus the identical copy in `apk/data.py`) is released under [CC0 1.0](data/LICENSE) and dedicated to the public domain: you may copy, modify and redistribute it freely — even commercially — with no attribution required.
+**Character birthday data** (in `data/`, plus the identical copy in `apk/app/data.py`) is released under [CC0 1.0](data/LICENSE) and dedicated to the public domain: you may copy, modify and redistribute it freely — even commercially — with no attribution required.
 
 The following are not covered by the above and remain the property of their respective owners:
 

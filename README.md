@@ -229,7 +229,7 @@ CharactersBirthday/
 - 键名必填且不能与已有键重复；角色名可以留空，此时显示名直接用键名。
 - 生日支持 `MM-DD`、`M-D`、`MM/DD`、`MM.DD` 等写法，保存时统一规范为 `MM-DD`；`02-29` 合法。
 
-**方式二：手动改 JSON。** 在 `characters_birthday_data.json` 和 `characters_name.json` 中**同时**加入同名键；若同时维护 APK 版，还需要同步 [apk/data.py](apk/data.py) 里的 `BIRTHDAYS` 与 `NAMES`。
+**方式二：手动改 JSON。** 在 `characters_birthday_data.json` 和 `characters_name.json` 中**同时**加入同名键；若同时维护 APK 版，还需要同步 [apk/app/data.py](apk/app/data.py) 里的 `BIRTHDAYS` 与 `NAMES`。
 
 JSON 的书写顺序无关紧要 —— 程序启动时会按剩余天数重新排序。
 
@@ -321,9 +321,9 @@ APK：
 
 1. 新建 `data/lang/xx.json`（键与 `zh.json` 保持一致）
 2. [app/window.py](app/window.py) 顶部的 `LANG_ORDER` 与 `LANG_NAMES`
-3. APK 版：[apk/main.py](apk/main.py) 的 `LANG_ORDER` / `LANG_NAMES`，以及 [apk/data.py](apk/data.py) 的 `TRANSLATIONS`
+3. APK 版：[apk/app/constants.py](apk/app/constants.py) 的 `LANG_ORDER` / `LANG_NAMES`，以及 [apk/app/data.py](apk/app/data.py) 的 `TRANSLATIONS`
 
-> `birthday_notification`（生日通知文案）是 APK 版独有的键，只存在于 `apk/data.py`，不在 `data/lang/*.json` 中。
+> `birthday_notification`（生日通知文案）是 APK 版独有的键，只存在于 `apk/app/data.py`，不在 `data/lang/*.json` 中。
 
 ## 关于构建产物与版本管理
 
@@ -353,7 +353,7 @@ APK：
 - 想验证跨天重排效果：`app/window.py` 末尾有一段被注释掉的「模拟日期 +1 天」测试代码（含一个测试按钮），临时取消注释即可，验证完记得删掉。
 - 修改配色或字号只需改 [app/theme.py](app/theme.py)（桌面版）与 [apk/main.py](apk/main.py) 顶部的同名常量（APK 版）。
 - `app/remainDays.py` 与 `apk/main.py` 里的 `_make_date` / `_make_datetime` 都做了闰日回退，改动时请一并同步。
-- **版本号有三处需要同步**：[app/appInfo.py](app/appInfo.py)（桌面版「关于」页）、[apk/pyproject.toml](apk/pyproject.toml) 的 `project.version`（打包与 APK 版本名）、[apk/data.py](apk/data.py) 的 `APP_VERSION`（APK「关于」页）。
+- **版本号有三处需要同步**：[app/appInfo.py](app/appInfo.py)（桌面版「关于」页）、[apk/pyproject.toml](apk/pyproject.toml) 的 `project.version`（打包与 APK 版本名）、[apk/app/data.py](apk/app/data.py) 的 `APP_VERSION`（APK「关于」页）。
 
 ## 数据说明
 
@@ -406,7 +406,7 @@ APK：
 
 **源代码**以 [MIT License](LICENSE) 授权，Copyright (c) 2026 近江汐莉。
 
-**角色生日数据**（`data/` 以及 `apk/data.py` 中的同一份数据）以 [CC0 1.0](data/LICENSE) 释出并进入公有领域：可自由复制、修改、再分发，甚至商用，无需署名。
+**角色生日数据**（`data/` 以及 `apk/app/data.py` 中的同一份数据）以 [CC0 1.0](data/LICENSE) 释出并进入公有领域：可自由复制、修改、再分发，甚至商用，无需署名。
 
 以下内容不在上述授权范围内，权利归各自所有者：
 

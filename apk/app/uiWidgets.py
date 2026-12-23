@@ -69,14 +69,16 @@ class UiMixin:
             ),
         )
 
-    def _page(self, title, controls, route, spacing=12):
-        """把标题和内容列表包装成带统一顶栏、背景与内边距的可滚动整页。
+    def _page(self, title, controls, route, spacing=12, scroll=True):
+        """把标题和内容列表包装成带统一顶栏、背景与内边距的整页。
 
         参数:
             title: 页面标题文本，用于生成顶栏中的 ``ft.Text``。
             controls: 页面内容控件列表，按顺序放入可滚动列。
             route: Flet 视图路由字符串，供页面栈导航和设置页重建逻辑识别。
             spacing: 内容控件之间的垂直间距，默认 12。
+            scroll: 默认 True，整页内容超出时可上下滚动；日历页传 False，
+                让导航/星期栏保持固定，仅由页内的日期网格自己滚动。
 
         返回:
             配置好的 ``ft.View``。内容位于 ``ft.SafeArea`` 中，列横向拉伸并占满可用空间。
@@ -84,7 +86,7 @@ class UiMixin:
         副作用:
             无持久化或数据修改；返回按钮的导航副作用由 ``_page_appbar`` 注册的回调触发。
         """
-        # 整页骨架：顶栏 + 可滚动内容
+        # 整页骨架：顶栏 + 内容列；默认整页可滚动，日历页关闭整页滚动以固定星期栏。
         return ft.View(
             route=route,
             appbar=self._page_appbar(
@@ -96,7 +98,7 @@ class UiMixin:
                         controls,
                         spacing=spacing,
                         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                        scroll=ft.ScrollMode.AUTO,
+                        scroll=ft.ScrollMode.AUTO if scroll else None,
                         expand=True,
                     ),
                     expand=True,
@@ -315,6 +317,185 @@ class UiMixin:
         refresh(candidates, initial_key)
         # 无参 getter 通过闭包读取最新的 chosen["key"]，调用方拿到的不是值快照。
         return [search_field, results_column, selected_text], (lambda: chosen["key"]), refresh
+
+    def _names_preview(self, keys, limit=4):
+        """把角色键名列表压缩为适合摘要/确认框显示的显示名短串。
+
+        参数:
+            keys: 角色英文键名序列；不修改原序列。
+            limit: 最多完整显示的名称数量，默认 4。
+        返回:
+            用 ", " 连接的显示名（名称缺失回退键名）；为空时返回空串；超过 limit
+            时追加 " … (+N)" 表示未展开数量，避免多选很多角色时摘要或确认框过长。
+        """
+        keys = list(keys)
+        text = ", ".join(NAMES.get(key, key) for key in keys[:limit])
+        if len(keys) > limit:
+            text += f" … (+{len(keys) - limit})"
+        return text
+
+    def _make_character_multi_picker(self, candidates, initial_keys=None, label_text=None,
+                                     on_change=None):
+        """搜索式角色多选器：搜索框 + 可滚动复选框列表 + 全选/清空操作。
+
+        用于删除角色页批量选择。与 ``_make_character_search`` 的单选列表不同，这里每个
+        候选是一个 ``ft.Checkbox``，已选集合独立于当前搜索结果保存，因此输入搜索词筛选
+        时不会丢失被隐藏的已选项。
+
+        参数:
+            candidates: 初始候选角色键名序列；内部复制为候选池，不修改调用方列表。
+            initial_keys: 初始已选键名序列；仅保留存在于候选池中的键，默认空（不预选）。
+            label_text: 搜索输入框的标签文案。
+            on_change: 可选无参回调；用户勾选/取消复选框、全选或清空导致已选集合变化
+                后调用（不传事件参数）；搜索过滤本身不改变选择，不会调用它。
+
+        返回:
+            ``(controls, get_selected_keys, refresh, select_all, clear_selection)``：
+            - controls: [搜索框, 已选摘要文本, 复选框列表 Column, 全选/清空按钮行]；
+            - get_selected_keys(): 按候选池顺序返回当前已选键名列表（可能为空）；
+            - refresh(keys, select_keys=None): 替换候选池、清空搜索并重建列表；
+              ``select_keys`` 不为 None 时用它重置已选（仅保留新池中有效键），否则
+              仅剔除已不在新池中的旧已选项；返回刷新后的已选列表；不调用 ``on_change``；
+            - select_all(): 选中当前搜索过滤后的可见结果（matches），刷新摘要并触发回调；
+            - clear_selection(): 清空全部已选（含被搜索隐藏的项），刷新摘要并触发回调。
+
+        副作用:
+            构建时创建控件并写入初始摘要/列表，不调用 ``page.update()``；用户交互
+            （勾选、搜索、全选、清空）会刷新对应控件并调用 ``page.update()``；无磁盘 I/O。
+        """
+        pool = {"keys": list(candidates)}
+        selected = {key for key in (initial_keys or []) if key in pool["keys"]}
+        matches = {"keys": list(pool["keys"])}
+
+        summary_text = ft.Text("", size=FONT_META, color=ACCENT)
+        list_column = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, height=None)
+
+        def _selected_keys():
+            """按候选池顺序返回当前已选键名列表（只读，无副作用）。"""
+            return [en for en in pool["keys"] if en in selected]
+
+        def _summary():
+            """生成已选摘要文案：未选择显示提示，否则显示数量与名称预览。"""
+            keys = _selected_keys()
+            if not keys:
+                return self.t("delete_selected_none")
+            return self.t("delete_selected_count", n=len(keys),
+                          names=self._names_preview(keys))
+
+        def _rebuild_list():
+            """按当前 matches 重建复选框列表，保持每个复选框反映已选集合。
+
+            无结果时显示“没有找到匹配的角色”（查询非空）或“没有可删除的角色”（空池），
+            不固定高度；有结果时逐项创建 Checkbox 并使用默认参数绑定键名避免闭包晚绑定，
+            超过 6 项时固定列表视口高度为 240 以便内部滚动。无返回值。
+            """
+            list_column.controls.clear()
+            found = matches["keys"]
+            if not found:
+                query = (search_field.value or "").strip()
+                list_column.controls.append(ft.Text(
+                    self.t("search_no_match") if query else self.t("no_characters"),
+                    size=FONT_META, color=SUBTEXT))
+                list_column.height = None
+                return
+            for en in found:
+                list_column.controls.append(ft.Checkbox(
+                    label=f"{NAMES.get(en, en)} · {en}",
+                    value=en in selected,
+                    on_change=lambda e, k=en: _toggle(e, k),
+                ))
+            # 超过 6 行时限制高度并启用内部滚动，避免 31+ 个角色把整页撑得过长。
+            list_column.height = 240 if len(found) > 6 else None
+
+        def _on_search_change(e):
+            """响应搜索词变化：空查询列出全部候选，否则按规范化匹配更新 matches 并重绘。"""
+            query = (e.control.value or "") if e is not None else (search_field.value or "")
+            matches["keys"] = (_search_characters(query, pool["keys"], NAMES)
+                               if query.strip() else list(pool["keys"]))
+            _rebuild_list()
+            self.page.update()
+
+        search_field = ft.TextField(
+            label=label_text,
+            hint_text=self.t("search_placeholder"),
+            text_size=FONT_SUB,
+            color=TEXT,
+            border_color=CARD_BORDER,
+            filled=True,
+            fill_color=CARD_BG,
+            on_change=_on_search_change,
+        )
+
+        def _toggle(e, key):
+            """单个复选框勾选/取消：更新已选集合、摘要并通知页面。"""
+            if e.control.value:
+                selected.add(key)
+            else:
+                selected.discard(key)
+            summary_text.value = _summary()
+            if on_change is not None:
+                on_change()
+            self.page.update()
+
+        def refresh(keys, select_keys=None):
+            """替换候选池并校正已选集合，清空搜索后重建列表与摘要。
+
+            参数:
+                keys: 新候选键名序列（复制保存）。
+                select_keys: 为 None 时保留仍在新池中的旧已选；否则以其中有效键重置
+                    已选集合（传 [] 即清空）。
+            返回:
+                刷新后按新候选池顺序排列的已选键名列表。不调用 on_change/page.update。
+            """
+            pool["keys"] = list(keys)
+            valid = set(pool["keys"])
+            if select_keys is not None:
+                selected.clear()
+                selected.update(key for key in select_keys if key in valid)
+            else:
+                selected.intersection_update(valid)
+            search_field.value = ""
+            matches["keys"] = list(pool["keys"])
+            _rebuild_list()
+            summary_text.value = _summary()
+            return _selected_keys()
+
+        def select_all():
+            """选中当前搜索过滤后的全部可见候选，刷新摘要并通知页面。"""
+            selected.update(matches["keys"])
+            _rebuild_list()
+            summary_text.value = _summary()
+            if on_change is not None:
+                on_change()
+            self.page.update()
+
+        def clear_selection():
+            """清空全部已选角色（包括搜索隐藏项），刷新摘要并通知页面。"""
+            selected.clear()
+            _rebuild_list()
+            summary_text.value = _summary()
+            if on_change is not None:
+                on_change()
+            self.page.update()
+
+        # 两个操作按钮复用同一组闭包函数，保证与复选框/搜索共享同一份 selected 状态。
+        selection_buttons = ft.Row(
+            [
+                ft.TextButton(
+                    content=ft.Text(self.t("select_all"), size=FONT_META, color=ACCENT),
+                    on_click=lambda e: select_all(),
+                ),
+                ft.TextButton(
+                    content=ft.Text(self.t("clear_selection"), size=FONT_META, color=SUBTEXT),
+                    on_click=lambda e: clear_selection(),
+                ),
+            ],
+            spacing=8,
+        )
+        # 初始化：建立候选副本与复选框；初始选择为空时摘要显示未选择提示。
+        refresh(candidates, initial_keys)
+        controls = [search_field, summary_text, list_column, selection_buttons]
+        return controls, _selected_keys, refresh, select_all, clear_selection
 
     def _show_result_dialog(self, success, message):
         """展示统一的角色数据操作结果弹窗。

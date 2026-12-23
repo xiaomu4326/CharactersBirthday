@@ -26,13 +26,14 @@
   CRLF，否则用 LF；目标不存在或读取失败时使用 os.linesep（Windows 新文件通常
   为 CRLF）。
 - add_character / update_character / remove_character 会顺序写多个文件，各自
-  单文件原子但不构成跨文件事务，中途失败可能留下部分更新；reset_to_defaults
-  是唯一带按原字节回滚逻辑的复合操作，而且回滚是尽力而为。
+  单文件原子但不构成跨文件事务，中途失败可能留下部分更新；remove_characters
+  会先快照再批量写入并在失败时尽力按原字节回滚；reset_to_defaults 同样带有
+  按原字节回滚逻辑，而且两者的回滚都是尽力而为。
 
 主要接口：read_all_characters_birthday / read_selected_character_birthday /
 read_all_characters_names / read_selected_character_name / read_favorites /
 write_favorites / character_exists / add_character / update_character /
-remove_character / reset_to_defaults。
+remove_character / remove_characters / reset_to_defaults。
 """
 import json
 import os
@@ -417,3 +418,88 @@ def remove_character(character_name):
         favorites.discard(character_name)
         write_favorites(favorites)
     return True
+
+
+def remove_characters(character_names):
+    """一次批量删除多个角色，并清理收藏引用；任一写入失败时尽力回滚。
+
+    参数:
+        character_names: 角色键名序列（列表、集合或其它可迭代对象）；传入单个字符串
+            时按一个键名处理，避免被拆成单个字符。键名会先做与 remove_character
+            相同的首尾去空白，空字符串忽略，重复键只处理一次并保留首次出现顺序。
+
+    返回:
+        list[str]: 实际在两份角色数据中至少一张表找到并清理的键名列表（按输入顺序）。
+        没有任何有效键或所有键都不存在时不写盘，直接返回空列表。
+
+    处理流程:
+        1. 读取生日映射与名称映射；只要键存在于任意一张表就纳入删除目标，从而一并
+           清理只残留于单表的孤儿项（与 remove_character 的兼容行为一致）。
+        2. 在写入前按原始字节快照 characters_birthday_data.json、characters_name.json
+           与 favorites.json；原本不存在的文件记为 None，回滚时据此删除新建文件。
+           读取快照时除文件缺失外的 OSError 在任何写入前直接向上抛出。
+        3. 在内存中从两张表 pop 掉全部目标，依次用 _write_json 原子写入生日表与
+           名称表；随后读取收藏集合，仅当存在目标键交集时剔除目标并重写 favorites.json。
+           收藏文件缺失或损坏时 read_favorites 返回空集，此时不额外创建或改写收藏文件。
+        4. 任意步骤抛出 BaseException 时，按快照尽力恢复三个文件（原本存在的写回旧
+           字节，原本不存在的删除），回滚中的 OSError 被忽略，最后重新抛出原异常。
+           各单文件写入本身仍是原子替换，但跨文件回滚是尽力而为，不保证掉电持久性。
+    """
+    if isinstance(character_names, str):
+        character_names = [character_names]
+    # 先清洗输入：去空白、忽略空键、去重并保持首次出现顺序，供后续写回与结果使用。
+    keys = []
+    seen = set()
+    for name in character_names or []:
+        key = (name or "").strip() if isinstance(name, str) else ""
+        if key and key not in seen:
+            seen.add(key)
+            keys.append(key)
+    if not keys:
+        return []
+
+    birthdays = read_all_characters_birthday()
+    names = read_all_characters_names()
+    # 只删除确实存在的键；任一表里有记录就清理，返回的也是这份实际删除列表。
+    targets = [key for key in keys if key in birthdays or key in names]
+    if not targets:
+        return []
+
+    birthday_path = _data_file("characters_birthday_data.json")
+    names_path = _data_file("characters_name.json")
+    favorites_path = _data_file("favorites.json")
+    # None 明确表示“操作前文件不存在”，这样失败回滚时不会平白留下一个空文件。
+    previous = {}
+    for path in (birthday_path, names_path, favorites_path):
+        try:
+            with open(path, "rb") as file:
+                previous[path] = file.read()
+        except FileNotFoundError:
+            previous[path] = None
+
+    target_set = set(targets)
+    try:
+        for key in targets:
+            birthdays.pop(key, None)
+            names.pop(key, None)
+        _write_json("characters_birthday_data.json", birthdays)
+        _write_json("characters_name.json", names)
+        favorites = read_favorites()
+        remaining_favorites = favorites - target_set
+        # 只有收藏确实包含被删角色时才重写文件，避免为无关操作创建/改写 favorites.json。
+        if remaining_favorites != favorites:
+            write_favorites(remaining_favorites)
+    except BaseException:
+        # 与 reset_to_defaults 一致：失败时按原字节恢复三份文件，回滚错误不覆盖原异常。
+        for path, content in previous.items():
+            try:
+                if content is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    with open(path, "wb") as file:
+                        file.write(content)
+            except OSError:
+                pass
+        raise
+    return targets

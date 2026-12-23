@@ -14,7 +14,7 @@
 - ``self.card_refs``：当前渲染卡片的 ``(键名, 卡片容器, 序号容器, 序号文本)``，用于选中
   时更新边框和高亮；``self.card_badges``：``(徽章容器, 徽章文本, 键名)``，用于在语言或
   数据刷新时重算剩余天数与“今天”配色。
-- 主页控件属性：``title_text``、``subtitle_text``、``settings_button``、``select_label``、
+- 主页控件属性：``title_text``、``subtitle_text``、``calendar_button``、``settings_button``、``select_label``、
   ``dropdown``、``detail_name``、``detail_caption``、``favorite_button``、``detail_meta``、
   ``detail_countdown``、``footer``、``cards_list``；``dev_bar`` 等由 ``DeveloperMixin``
   创建并在 ``_mount_home`` 中挂载。
@@ -94,6 +94,12 @@ class HomeMixin:
             on_click=lambda e: self._open_settings(),
             style=ft.ButtonStyle(color=HEADER_SUB),
         )
+        # 顶部「日历」入口：由日历 Mixin 的 _open_calendar 压入生日日历整页。
+        self.calendar_button = ft.TextButton(
+            content=ft.Text(self.t("calendar_button"), size=FONT_META, color=HEADER_SUB),
+            on_click=lambda e: self._open_calendar(),
+            style=ft.ButtonStyle(color=HEADER_SUB),
+        )
 
         self.select_label = ft.Text("", size=FONT_SUB, color=SUBTEXT)
 
@@ -147,7 +153,7 @@ class HomeMixin:
         header = ft.Container(
             content=ft.Column(
                 [
-                    ft.Row([self.settings_button],
+                    ft.Row([self.calendar_button, self.settings_button],
                            alignment=ft.MainAxisAlignment.END),
                     self.title_text,
                     self.subtitle_text,
@@ -625,6 +631,7 @@ class HomeMixin:
             self.state["empty_hint_text"].value = self.t("empty_add_hint")
             self.state["empty_add_button_text"].value = f"＋ {self.t('add_character')}"
         self.footer.value = self.t("total_count", n=len(self.state["all"]), top=self.state["top_count"])
+        self.calendar_button.content.value = self.t("calendar_button")
         self.settings_button.content.value = self.t("settings")
         # 开发者模式控制条上的文案
         self.dev_title.value = self.t("dev_title")

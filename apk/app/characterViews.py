@@ -209,50 +209,52 @@ class CharacterViewMixin:
         )
 
     def _view_delete(self):
-        """构造“删除角色”页面，支持搜索选人并经确认后删除。
+        """构造“删除角色”页面，支持搜索、多选复选框后经一次确认批量删除。
 
-        初始候选规则与编辑页一致（优先当前选中，其次首个候选，否则 ``None``）；候选列表
-        为空时直接显示 ``no_characters`` 提示。搜索器选人时会清空本地删除错误提示。
-        点击删除按钮时若当前选择无效，先在页面内提示并弹失败结果框；有效时调用
-        ``_confirm_delete`` 显示模态确认对话框，实际删除与持久化由 ``_commit_delete``
-        完成。删除成功后的 ``_refresh_delete_options`` 会沿用仍有效的当前候选（否则取
-        首个剩余候选或 ``None``）刷新候选池和空状态提示，并停留在删除页。
+        使用 ``_make_character_multi_picker`` 构建候选列表：初始不预选任何角色，避免
+        误删；每个候选显示为复选框并按显示名称/键名实时搜索；已选集合在搜索过滤时保持
+        不变，摘要显示已选数量与名称预览；提供“全选”（当前筛选结果）与“清空选择”。
+        候选列表为空时页面显示 ``no_characters`` 提示。勾选/取消、全选、清空都会清空
+        页面内旧的删除校验错误。
+
+        点击删除按钮：若未选任何角色或所选键已不在 ``BIRTHDAYS`` 中，先在页面内显示
+        ``err_no_selection`` 并弹出失败结果框；否则调用 ``_confirm_delete(keys,
+        _refresh_delete_options)``，其中 ``_confirm_delete`` 根据 1 位/多位选用单删或
+        批量确认文案，实际持久化由 ``_commit_delete`` 完成。删除成功后
+        ``_refresh_delete_options`` 用剩余角色刷新候选池（已选清空）并在全部删光时显示
+        ``no_characters``，页面继续停留。
 
         返回:
-            路由为 ``/settings/delete`` 的 ``ft.View``，包含搜索选择器、错误提示和红色
-            删除操作按钮。
+            路由为 ``/settings/delete`` 的 ``ft.View``，包含搜索/多选控件、已选摘要、
+            错误提示与红色删除按钮。
 
         副作用:
-            构造时读取共享状态并注册回调；点击删除的有效数据修改、收藏清理、闹钟取消和
-            成功/失败弹窗均委托给角色操作 Mixin。
+            构造时读取共享状态并注册回调；有效删除由角色操作 Mixin 修改数据、清理收藏
+            与提醒并弹窗。本方法不直接写存储。
         """
         delete_error = ft.Text("", size=FONT_META, color=ERROR)
-        initial = self.state["selected"] if self.state["selected"] in self.state["all"] else (
-            self.state["all"][0] if self.state["all"] else None)
-        delete_search_controls, get_delete_selected, refresh_delete_search = self._make_character_search(
-            self.state["all"], initial, self.t("delete_pick"),
-            # 用户重新选择删除对象后，先清除上一次点击留下的校验错误。
-            on_choose=lambda en: setattr(delete_error, "value", ""),
+        picker_controls, get_delete_selected, refresh_delete_search, _, _ = (
+            self._make_character_multi_picker(
+                self.state["all"], [], self.t("delete_pick_multi"),
+                # 用户改变选择后先清除上一次点击留下的校验错误。
+                on_change=lambda: setattr(delete_error, "value", ""),
+            )
         )
         delete_error.value = "" if self.state["all"] else self.t("no_characters")
 
         def _refresh_delete_options():
-            """删除成功后重建删除页的候选列表与空状态提示。
+            """删除成功后重建删除页的多选候选、复选框与空状态提示。
 
-            返回:
-                无返回值。
-
+            参数/返回:
+                无参数、无返回值。
             副作用:
-                读取当前搜索器选择：若它仍在更新后的 ``state['all']`` 中就保留，否则回退到
-                首个剩余候选或 ``None``；调用 ``refresh_delete_search`` 刷新选择器，并
-                根据是否还有角色设置/清空 ``delete_error``。不调用 ``page.update()``，
-                由 ``_commit_delete`` 在随后统一刷新。
+                调用 ``refresh_delete_search(state['all'], [])``：候选更新为当前剩余角色，
+                已选集合清空（被删角色不再存在），搜索框清空，列表与摘要重新生成；随后
+                根据是否仍有角色设置/清空 ``delete_error``。不调用 ``page.update()``，
+                由 ``_commit_delete`` 在提交后统一刷新页面。
             """
-            # 删除成功后重建候选，停留在删除页
-            current = get_delete_selected()
-            key = current if current in self.state["all"] else (
-                self.state["all"][0] if self.state["all"] else None)
-            refresh_delete_search(self.state["all"], key)
+            # 删除成功后重建候选并清空已选；停留在删除页。
+            refresh_delete_search(self.state["all"], [])
             delete_error.value = "" if self.state["all"] else self.t("no_characters")
 
         def _delete(e):
@@ -260,26 +262,25 @@ class CharacterViewMixin:
 
             参数:
                 e: Flet 点击事件（本函数不使用其内容）。
-
             返回:
                 无返回值。
-
             副作用:
-                当前选择无效或角色已不存在时，设置页面错误文本、刷新页面并弹出失败结果
-                对话框后返回；有效时调用 ``_confirm_delete``，传入所选键和
-                ``_refresh_delete_options`` 成功回调，由确认对话框决定是否继续。
+                读取多选器当前已选键名：空选或包含已不存在角色时设置页面错误文本、刷新
+                页面并弹出失败结果对话框后返回；有效时调用 ``_confirm_delete``，传入所选
+                键名列表与 ``_refresh_delete_options`` 成功回调，由确认框决定是否继续。
             """
-            en = get_delete_selected()
-            if not en or en not in BIRTHDAYS:
+            keys = get_delete_selected()
+            valid_keys = [key for key in keys if key in BIRTHDAYS]
+            if not keys or len(valid_keys) != len(keys):
                 delete_error.value = self.t("err_no_selection")
                 self.page.update()
                 self._show_result_dialog(False, self.t("err_no_selection"))
                 return
-            self._confirm_delete(en, _refresh_delete_options)
+            self._confirm_delete(keys, _refresh_delete_options)
 
         return self._page(
             f"{self.t('settings')} · {self.t('delete_character')}",
-            delete_search_controls + [
+            picker_controls + [
                 delete_error,
                 self._action_button(self.t("btn_delete"), _delete, ERROR),
             ],

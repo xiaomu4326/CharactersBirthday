@@ -31,10 +31,12 @@ from .characterViews import CharacterViewMixin
 from .transferView import TransferMixin
 from .characterActions import CharacterMixin
 from .developer import DeveloperMixin
+from .calendarView import CalendarMixin
 
 
 class BirthdayApp(UiMixin, HomeMixin, SettingsMixin, CharacterViewMixin,
-                  TransferMixin, CharacterMixin, NotificationMixin, DeveloperMixin):
+                  TransferMixin, CharacterMixin, NotificationMixin, DeveloperMixin,
+                  CalendarMixin):
     """Flet 版角色生日倒计时应用。
 
     继承顺序把通用控件、主页、设置、角色视图、导入导出、角色动作、通知和开发者模式的 Mixin

@@ -15,7 +15,7 @@
 - 其余子模块的职责还包括：clock.py 统一时钟与开发者测试时间；defaultData.py
   内置默认角色数据；settings.py 保存界面语言设置；userData.py 首次启动迁移与
   初始化；mitLicense.py 许可证文本；characterTransfer.py 角色数据导出/导入；
-  wheelPicker.py 滚轮选择控件。
+  wheelPicker.py 滚轮选择控件；calendarView.py 生日日历窗口（按真实公历日期标注角色）。
 - 子模块之间通常使用相对导入（例如 from . import paths），因此应按包
   ``app`` 导入使用，而不是把 app 目录直接加入搜索路径后以顶层模块方式加载。
 - 桌面界面由 Tkinter 提供，文案资源从程序目录下 data/lang/*.json 读取，用户

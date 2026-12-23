@@ -361,36 +361,72 @@ class CharacterMixin:
         self.page.update()
         self._show_result_dialog(True, self.t("edit_success", name=display))
 
-    def _confirm_delete(self, en=None, after_success=None):
-        """显示删除角色前的模态确认对话框。
+    def _normalize_delete_keys(self, en):
+        """把删除接口的单个键名/键名序列规范为去重后的键名列表（不查是否存在）。
 
         参数:
-            en: 要删除的角色键名；为 ``None`` 时回退到 ``state['selected']``。若最终键名
-                无效或不在 ``BIRTHDAYS``，直接弹出失败结果框 ``err_no_selection`` 并返回，
-                不显示确认框。
+            en: 单个角色键名字符串、键名可迭代对象或 ``None``；字符串按一个键处理，
+                避免被误拆成单个字符。
+        返回:
+            按首次出现顺序去重的字符串键名列表；忽略空字符串与非字符串元素，
+            ``None`` 或不可迭代对象返回空列表。纯函数，不访问状态、存储或页面。
+        """
+        if isinstance(en, str):
+            raw_keys = [en]
+        else:
+            try:
+                raw_keys = list(en) if en is not None else []
+            except TypeError:
+                raw_keys = []
+        keys = []
+        seen = set()
+        for key in raw_keys:
+            if not isinstance(key, str) or not key or key in seen:
+                continue
+            seen.add(key)
+            keys.append(key)
+        return keys
+
+    def _confirm_delete(self, en=None, after_success=None):
+        """显示删除角色前的模态确认对话框，支持单个或批量删除。
+
+        参数:
+            en: 要删除的角色键名；也可传键名列表/可迭代对象进行多选批量删除。
+                为 ``None`` 时回退到 ``state['selected']``（保持旧版单删调用兼容）。
+                规范去重后为空，或任一键名已不在 ``BIRTHDAYS`` 中，则直接弹出失败结果框
+                ``err_no_selection`` 并返回，不显示确认框。
             after_success: 删除成功后的可选无参回调，原样传给 ``_commit_delete``，用于
-                删除页刷新候选项。
+                删除页刷新候选与清空已选。
 
         返回:
             无返回值。
 
-        副作用:
+        文案与副作用:
+            仅选 1 位时沿用 ``delete_confirm``（角色显示名）；选 2 位及以上时使用
+            ``delete_confirm_batch``，展示数量与最多 5 个显示名的预览（``_names_preview``）。
             有效时调用 ``page.show_dialog`` 显示模态确认框；取消按钮只关闭对话框，确认
-            删除按钮通过 ``page.run_task`` 调度 ``_commit_delete(en, after_success)``。
-            此时尚未修改任何数据或提醒。
+            删除按钮通过 ``page.run_task`` 调度 ``_commit_delete(keys, after_success)``。
+            此时尚未修改任何数据、收藏或通知提醒。
         """
-        # 删除指定角色（默认取当前选中的）：先弹确认框
-        en = en if en is not None else self.state["selected"]
-        if en is None or en not in BIRTHDAYS:
+        # 删除指定角色或角色列表（默认取当前选中的单个角色）：先弹确认框。
+        if en is None:
+            en = self.state["selected"]
+        keys = self._normalize_delete_keys(en)
+        if not keys or any(key not in BIRTHDAYS for key in keys):
             self._show_result_dialog(False, self.t("err_no_selection"))
             return
+        if len(keys) == 1:
+            confirm_text = self.t("delete_confirm", name=NAMES.get(keys[0], keys[0]))
+        else:
+            confirm_text = self.t(
+                "delete_confirm_batch", n=len(keys),
+                names=self._names_preview(keys, limit=5))
         dialog = ft.AlertDialog(
             modal=True,
             bgcolor=CARD_BG,
             title=ft.Text(self.t("delete_character"), size=FONT_NAME, weight="bold",
                           color=TEXT),
-            content=ft.Text(self.t("delete_confirm", name=NAMES.get(en, en)),
-                            size=FONT_SUB, color=TEXT),
+            content=ft.Text(confirm_text, size=FONT_SUB, color=TEXT),
             actions=[
                 ft.TextButton(
                     content=ft.Text(self.t("btn_cancel"), size=FONT_SUB, color=SUBTEXT),
@@ -399,53 +435,68 @@ class CharacterMixin:
                 ),
                 ft.TextButton(
                     content=ft.Text(self.t("btn_delete"), size=FONT_SUB, color=ERROR),
-                    # 确认后异步执行删除；成功或失败时由 _commit_delete 统一关闭确认框并弹结果。
+                    # 确认后异步执行批量删除；成功或失败时由 _commit_delete 关闭确认框并弹结果。
                     on_click=lambda e: self.page.run_task(
-                        self._commit_delete, en, after_success),
+                        self._commit_delete, keys, after_success),
                 ),
             ],
         )
         self.page.show_dialog(dialog)
 
     async def _commit_delete(self, en, after_success=None):
-        """从内存与本地存储删除角色，并清理收藏、覆盖和已排提醒。
+        """从内存与本地存储删除一个或多个角色，并清理收藏、覆盖和已排提醒。
 
         参数:
-            en: 待删除角色键名；若已不在 ``BIRTHDAYS`` 中，则先关闭确认框并弹失败提示
-                ``err_no_selection`` 后返回，内存与存储不变。
+            en: 待删除角色键名，或键名列表/可迭代对象（单键字符串按一位角色处理）。
+                规范去重后为空，或任一键名已不在 ``BIRTHDAYS`` 中，则关闭确认框并弹
+                ``err_no_selection`` 后返回，内存与存储不变（不会部分删除）。
             after_success: 成功提交后的可选无参回调，例如删除页的候选刷新函数。
 
         返回:
             无返回值。
 
         流程与副作用:
-            在副本上移除该角色的收藏，清除其 ``edited`` 覆盖；若它存在于 ``custom`` 则从
-            自定义表删除，否则写入 ``deleted`` 墓碑（内置键和由覆盖/改名产生的键走此分支）。
-            ``storage.set`` 依次保存自定义、墓碑（排序列表）、覆盖、收藏四个键；存储不可用
-            或任一次写入异常时关闭确认框并弹 ``err_delete_failed``，不提交内存更改（跨键
-            写入没有完整回滚，前面已写的键可能已变化）。全部写入成功后提交 ``state``、
-            从 ``BIRTHDAYS``/``NAMES`` 删除角色、关闭确认框并取消该键全部已排提醒；随后
-            重建卡片与应用语言，选中最近生日角色（Top 首个，否则全部首个，若一个不剩则
-            ``None`` 清空详情），调用 ``after_success``、刷新页面并弹删除成功框。
+            在内存副本上逐个处理所选键：从收藏集合 discard、从 ``edited`` 覆盖表 pop；
+            若键存在于 ``custom`` 则从自定义表删除，否则加入 ``deleted`` 墓碑（内置键
+            与由覆盖/改名产生的键走此分支）。``storage.set`` 依次保存自定义、墓碑（排序
+            列表）、覆盖、收藏四个键；存储不可用或任一次写入异常时关闭确认框并弹
+            ``err_delete_failed``，不提交内存更改（跨键写入没有完整回滚，前面已写的键
+            可能已变化）。全部写入成功后提交 ``state``，从 ``BIRTHDAYS``/``NAMES`` 删除
+            所选角色，关闭确认框，并逐个 ``await _cancel_reminders(key)`` 取消所有已排
+            提醒；随后重建卡片与应用语言，选中最近生日角色（Top 首个，否则全部首个，若
+            一个不剩则 ``None`` 清空详情），调用 ``after_success``、刷新页面，最后按实际
+            删除数量弹 ``delete_success``（1 位）或 ``delete_success_batch``（多位）结果框。
         """
-        # 从内存和客户端存储里移除角色；内置数据在包内不可改，只能记"墓碑"
-        if en not in BIRTHDAYS:
+        # 支持单键与批量列表；先规范并验证全部键仍存在，避免删到一半才发现无效键。
+        keys = self._normalize_delete_keys(en)
+        if not keys or any(key not in BIRTHDAYS for key in keys):
             self.page.pop_dialog()
             self._show_result_dialog(False, self.t("err_no_selection"))
             return
-        removed_name = NAMES.get(en, en)
+        # 删除前记录显示名快照，后续 NAMES 被清空后仍可用于结果提示。
+        removed_names = {key: NAMES.get(key, key) for key in keys}
+        # 成功文案必须在从 NAMES 移除角色之前生成：_names_preview 读取全局 NAMES
+        # 取显示名，若等到删除后再格式化会退化成显示键名。
+        if len(keys) == 1:
+            success_message = self.t("delete_success", name=removed_names[keys[0]])
+        else:
+            success_message = self.t(
+                "delete_success_batch", n=len(keys),
+                names=self._names_preview(keys, limit=5))
 
         new_custom = dict(self.state["custom"])
         new_deleted = set(self.state["deleted"])
         new_edited = dict(self.state["edited"])
-        new_favorites = set(self.state["favorites"]) - {en}   # 删除角色时一并取消收藏
-        new_edited.pop(en, None)    # 同时清掉这个角色的编辑覆盖
-        if en in new_custom:
-            new_custom.pop(en)      # 应用内添加的角色：直接从自定义里去掉
-        else:
-            # 非自定义记录（内置键、改名键等）：记墓碑，重启读回时不再显示；
-            # 原先若在 deleted 中则 set.add 保持幂等。
-            new_deleted.add(en)     # 内置角色：记墓碑，重启后不再显示
+        new_favorites = set(self.state["favorites"])
+        for key in keys:
+            new_favorites.discard(key)      # 删除角色时一并取消收藏
+            new_edited.pop(key, None)       # 同时清掉这个角色的编辑覆盖
+            if key in new_custom:
+                new_custom.pop(key, None)   # 应用内添加的角色：直接从自定义里去掉
+            else:
+                # 非自定义记录（内置键、改名键等）：记墓碑，重启读回时不再显示；
+                # set.add 幂等，重复删除不会产生重复墓碑。
+                new_deleted.add(key)
 
         storage = _storage(self.page)
         if storage is None:
@@ -475,18 +526,21 @@ class CharacterMixin:
             self._show_result_dialog(False, self.t("err_delete_failed", error=str(exc)))
             return
 
+        # 存储写入全部成功后才提交内存状态，随后清理全局角色表与通知提醒。
         self.state["custom"] = new_custom
         self.state["deleted"] = new_deleted
         self.state["edited"] = new_edited
         self.state["favorites"] = new_favorites
-        BIRTHDAYS.pop(en, None)
-        NAMES.pop(en, None)
+        for key in keys:
+            BIRTHDAYS.pop(key, None)
+            NAMES.pop(key, None)
         self.page.pop_dialog()
-        # 撤掉这个角色已经排好的闹钟，删了就不该再提醒
-        await self._cancel_reminders(en)
+        # 逐个撤掉已删除角色排好的闹钟，删了就不该再提醒。
+        for key in keys:
+            await self._cancel_reminders(key)
         self._build_cards()
         self._apply_lang()
-        # 删掉的正好是当前选中项：回退到最近生日的角色，一个不剩就清空
+        # 删掉的正好是当前选中项：回退到最近生日的角色，一个不剩就清空。
         fallback = self.state["top"][0][0] if self.state["top"] else (
             self.state["all"][0] if self.state["all"] else None
         )
@@ -495,9 +549,9 @@ class CharacterMixin:
         else:
             self._select(None)             # 一个角色都不剩：清空下拉框与详情
         if after_success is not None:
-            after_success()          # 设置面板：刷新删除候选并保持打开
+            after_success()          # 设置面板：刷新删除候选、清空已选并保持打开
         self.page.update()
-        self._show_result_dialog(True, self.t("delete_success", name=removed_name))
+        self._show_result_dialog(True, success_message)
 
     def _confirm_reset_settings(self):
         """显示“恢复初始设置”的模态确认框。

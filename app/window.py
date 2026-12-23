@@ -61,7 +61,7 @@ import webbrowser
 from datetime import date, datetime
 from tkinter import filedialog, messagebox
 
-from . import appInfo, characterTransfer, clock, fileOperations, paths, remainDays, settings, theme, userData
+from . import appInfo, calendarView, characterTransfer, clock, fileOperations, paths, remainDays, settings, theme, userData
 from .mitLicense import MIT_LICENSE
 from .wheelPicker import WheelColumn
 from .translator import Translator
@@ -211,6 +211,25 @@ def _search_characters(query, keys, names):
         return []
     return [en for en in keys
             if q in _search_norm(en) or q in _search_norm(names.get(en, en))]
+
+
+def _preview_names(keys, names, limit=4):
+    """把角色键名列表压缩成适合摘要/确认框显示的显示名短串。
+
+    参数:
+        keys: 角色英文键名序列；函数不修改原序列。
+        names: 键名到显示名的映射；缺少某个键时用键名本身兜底。
+        limit: 最多完整显示的名称数量，默认 4；超出部分仅以“…”和数量概括，
+            避免多选删除 30 多位角色时摘要或确认框过长。
+    返回:
+        用 ", " 连接的显示名文本；为空时返回空串；超出 limit 时追加
+        " … (+N)"，其中 N 是未展开的角色数量。
+    """
+    keys = list(keys)
+    names_text = ", ".join(names.get(key, key) for key in keys[:limit])
+    if len(keys) > limit:
+        names_text += f" … (+{len(keys) - limit})"
+    return names_text
 
 
 def _bind_click(widget, callback):
@@ -475,7 +494,7 @@ def build_window():
         """按 translator.lang 刷新主窗口所有静态文案及徽章/详情。
 
         无参数、无返回值。更新窗口标题、顶部标题与时间、下拉提示、详情标题、底部角色统计、
-        已创建的收藏区和 Top 区标题、空状态提示与添加按钮、设置按钮、开发者控制条标题及
+        已创建的收藏区和 Top 区标题、空状态提示与添加按钮、日历与设置按钮、开发者控制条标题及
         各快捷按钮文字；最后调用 _refresh_badges 和 _refresh_detail。本函数不重建卡片，
         也不写 settings.json。
 
@@ -498,6 +517,7 @@ def build_window():
             empty_add_widgets["hint"].config(text=t("empty_add_hint"))
             empty_add_widgets["button"].config(text=f"＋ {t('add_character')}")
         settings_button.config(text=t("settings"))
+        calendar_button.config(text=t("calendar_button"))
         # 开发者模式控制条上的文案
         dev_title_label.config(text=t("dev_title"))
         for key, button in dev_shift_buttons.items():
@@ -978,6 +998,201 @@ def build_window():
             _refresh(candidates, initial_key)
             # 返回只读当前选择的访问器；lambda 不修改状态，供页面在点击保存/删除时查询。
             return (lambda: chosen["key"]), _refresh
+
+        # ---------- 搜索式角色多选器（删除角色页使用） ----------
+        def _character_multi_picker(candidates, initial_keys=None, on_change=None):
+            """在 content 当前位置创建带搜索的多选列表，用于批量删除角色。
+
+            参数:
+                candidates: 候选角色键名序列；内部复制为候选池，后续可由 refresh 替换。
+                initial_keys: 初始已选键名序列（默认空，不自动选中，避免误删）；不在候选池
+                    中的键会被忽略。
+                on_change: 可选无参回调；用户点击列表项、全选或清空导致选择集合变化后调用。
+
+            界面与交互:
+                搜索框实时按显示名或键名筛选（复用 _search_characters 的规范化匹配；
+                空查询列出全部候选）；下方 Listbox 使用 selectmode="multiple"，点击条目
+                即可勾选/取消，支持 Ctrl/Shift 多选；搜索过滤时已选集合保持不变，重新列出
+                时自动恢复高亮。摘要标签显示已选数量与名称预览；下方提供「全选」和「清空选择」
+                按钮（全选只作用于当前筛选结果，清空则清空全部已选）。
+
+            返回:
+                (get_selected, refresh, select_all, clear_selection) 四元组：
+                - get_selected()：按候选池顺序返回当前已选键名列表（可能为空列表）；
+                - refresh(keys, select_keys=None)：替换候选池并清空搜索；select_keys 不为
+                  None 时用它重置已选集合，否则仅保留仍存在于新池中的已选项；返回刷新后的
+                  已选列表；
+                - select_all()：选中当前 matches（搜索过滤后的可见结果）；
+                - clear_selection()：清空全部已选角色。
+
+            副作用:
+                创建搜索框、结果 Listbox/滚动条、无匹配提示、摘要标签和选择操作按钮并 pack
+                到当前 content；闭包内 pool/chosen/matches/rendering 保存候选、已选、当前可见
+                键与重绘保护标志。refresh 不主动调用外部回调，其余改变选择的入口调用 on_change。
+            """
+            pool = {"keys": list(candidates)}
+            chosen = {"keys": {key for key in (initial_keys or []) if key in pool["keys"]}}
+            matches = {"keys": list(pool["keys"])}
+            # 程序化 selection_set 时会先置 True，避免把临时重绘状态误当成用户操作。
+            rendering = {"active": False}
+
+            search_var = tk.StringVar()
+            search_entry = tk.Entry(
+                content, textvariable=search_var, font=theme.FONT_SUB,
+                bg=theme.CARD_BG, fg=theme.TEXT, relief="flat", width=28,
+                highlightthickness=1, highlightbackground=theme.CARD_BORDER,
+                highlightcolor=theme.ACCENT, insertbackground=theme.TEXT,
+            )
+            search_entry.pack(fill="x", ipady=5, pady=(4, 0))
+
+            # 可多选列表：始终显示当前筛选结果（空查询即全部候选），高度最多约 6 行。
+            result_frame = tk.Frame(content, bg=theme.BG)
+            result_listbox = tk.Listbox(
+                result_frame, selectmode="multiple", height=6,
+                font=theme.FONT_SUB, bg=theme.CARD_BG, fg=theme.TEXT,
+                selectbackground=theme.RANK_BG, selectforeground=theme.TEXT,
+                relief="flat", highlightthickness=1,
+                highlightbackground=theme.CARD_BORDER, activestyle="none",
+                exportselection=False,
+            )
+            result_scroll = tk.Scrollbar(result_frame, orient="vertical",
+                                         command=result_listbox.yview)
+            result_listbox.configure(yscrollcommand=result_scroll.set)
+            result_scroll.pack(side="right", fill="y")
+            result_listbox.pack(side="left", fill="both", expand=True)
+            no_match_label = tk.Label(content, text=t("search_no_match"),
+                                      bg=theme.BG, fg=theme.SUBTEXT,
+                                      font=theme.FONT_META, anchor="w")
+
+            summary_label = tk.Label(content, bg=theme.BG, fg=theme.ACCENT,
+                                     font=theme.FONT_META, anchor="w",
+                                     justify="left", wraplength=260)
+            summary_label.pack(fill="x", pady=(4, 0))
+            selection_actions = tk.Frame(content, bg=theme.BG)
+            selection_actions.pack(fill="x", pady=(4, 0))
+
+            def _selected_keys():
+                """按候选池当前顺序返回已选角色键名列表（只读，不排序）。"""
+                return [en for en in pool["keys"] if en in chosen["keys"]]
+
+            def _update_summary():
+                """刷新已选摘要：空集合显示未选择提示，否则显示数量与名称预览。"""
+                keys = _selected_keys()
+                if not keys:
+                    summary_label.config(text=t("delete_selected_none"))
+                    return
+                summary_label.config(text=t(
+                    "delete_selected_count", n=len(keys),
+                    names=_preview_names(keys, names)))
+
+            def _render_list():
+                """用 matches["keys"] 重建 Listbox 文本并恢复已选高亮。
+
+                重建期间置 rendering 标志抑制虚拟选择事件；结果为空时隐藏列表并仅在
+                有候选且搜索词非空时显示“没有找到匹配的角色”。无返回值。
+                """
+                rendering["active"] = True
+                try:
+                    result_listbox.delete(0, "end")
+                    found = matches["keys"]
+                    for en in found:
+                        result_listbox.insert("end", f"{names.get(en, en)} · {en}")
+                    for idx, en in enumerate(found):
+                        if en in chosen["keys"]:
+                            result_listbox.selection_set(idx)
+                    result_listbox.config(height=min(max(len(found), 2), 6))
+                finally:
+                    rendering["active"] = False
+                if not found:
+                    result_frame.pack_forget()
+                    if pool["keys"] and search_var.get().strip():
+                        no_match_label.pack(fill="x", pady=(4, 0))
+                    else:
+                        no_match_label.pack_forget()
+                else:
+                    no_match_label.pack_forget()
+                    result_frame.pack(fill="x", pady=(4, 0))
+
+            def _notify():
+                """选择集合变化后通知页面（例如清除旧的校验错误）。"""
+                if on_change is not None:
+                    on_change()
+
+            def _on_listbox_select(_event=None):
+                """把 Listbox 当前可见结果的选中状态同步进 chosen 集合。
+
+                参数:
+                    _event: Tk <<ListboxSelect>> 事件对象，可省略且不使用。
+                行为:
+                    rendering 为真时直接返回（正在程序化重绘）；否则先移除 matches 中
+                    所有键，再根据 curselection 的索引把选中项加回，保留被搜索隐藏的
+                    已选项，然后刷新摘要并通知页面。无返回值。
+                """
+                if rendering["active"]:
+                    return
+                current = set()
+                for idx in result_listbox.curselection():
+                    idx = int(idx)
+                    if 0 <= idx < len(matches["keys"]):
+                        current.add(matches["keys"][idx])
+                chosen["keys"] -= set(matches["keys"])
+                chosen["keys"] |= current
+                _update_summary()
+                _notify()
+
+            result_listbox.bind("<<ListboxSelect>>", _on_listbox_select)
+
+            def _update_results(*_args):
+                """响应搜索框变化：空查询显示全部候选，否则按查询词过滤并重绘列表。"""
+                query = search_var.get().strip()
+                matches["keys"] = (_search_characters(query, pool["keys"], names)
+                                   if query else list(pool["keys"]))
+                _render_list()
+
+            search_var.trace_add("write", _update_results)
+
+            def _select_all():
+                """选中当前 matches（当前搜索过滤后的可见结果），刷新摘要并通知页面。"""
+                chosen["keys"].update(matches["keys"])
+                _render_list()
+                _update_summary()
+                _notify()
+
+            def _clear_selection():
+                """清空全部已选角色（包括被当前搜索隐藏的项），刷新摘要并通知页面。"""
+                chosen["keys"].clear()
+                _render_list()
+                _update_summary()
+                _notify()
+
+            def _refresh(keys, select_keys=None):
+                """替换候选池、校正已选集合、清空搜索并重建列表。
+
+                参数:
+                    keys: 新候选键名序列（会被复制成新列表）。
+                    select_keys: 为 None 时保留仍在新池中的旧已选项；否则用其中有效键
+                        重置已选集合（传空列表即清空选择）。
+                返回:
+                    刷新后按新池顺序排列的已选键名列表。副作用同模块说明，不调用 on_change。
+                """
+                pool["keys"] = list(keys)
+                valid_pool = set(pool["keys"])
+                if select_keys is not None:
+                    chosen["keys"] = {k for k in select_keys if k in valid_pool}
+                else:
+                    chosen["keys"] &= valid_pool
+                search_var.set("")
+                matches["keys"] = list(pool["keys"])
+                _render_list()
+                _update_summary()
+                return _selected_keys()
+
+            _plain_button(selection_actions, t("select_all"), _select_all).pack(side="left")
+            _plain_button(selection_actions, t("clear_selection"),
+                          _clear_selection).pack(side="left", padx=(8, 0))
+            _refresh(candidates, initial_keys)
+            # getter 每次从闭包读取最新已选集合，调用方拿到的是函数而不是值快照。
+            return _selected_keys, _refresh, _select_all, _clear_selection
 
         # ---------- 恢复初始设置：默认角色 + 空收藏；保留当前语言，关闭开发者模式 ----------
         def _confirm_reset_settings():
@@ -1637,75 +1852,87 @@ def build_window():
 
         # ---------- 删除子页 ----------
         def _render_delete():
-            """渲染“删除角色”子页，搜索选定角色后经确认删除并刷新界面。
+            """渲染“删除角色”子页，支持搜索、多选后经一次确认批量删除。
 
             无参数、无返回值。将 view["name"] 设为 "delete" 并清空 content；创建候选为
-            all_characters 的搜索器（初始优先主界面选中角色，否则首位，无需自动回填回调），
-            并添加错误标签；先调用 _refresh_picker 初始化候选，再创建危险色“删除”按钮
-            （_commit_delete）和“返回”按钮（角色设置页），最后居中窗口。
+            all_characters 的多选搜索器（初始不预选任何角色，避免误删），选择变化时清除
+            旧错误提示；添加错误标签并调用 _refresh_picker 初始化列表。底部放置危险色
+            “删除”按钮（_commit_delete）和“返回”按钮（角色设置页），最后居中窗口。
+            多选列表支持逐项点击、Ctrl/Shift 多选、搜索时保留已选、全选当前筛选结果
+            与清空选择，摘要标签实时显示已选数量及名称预览。
             """
             view["name"] = "delete"
             _clear()
             dialog.title(f"{t('settings')} · {t('delete_character')}")
             heading.config(text=f"{t('settings')} · {t('delete_character')}")
 
-            _hint(t("delete_pick"))
-            delete_initial = selected["en"] if selected["en"] in all_characters else (
-                all_characters[0] if all_characters else None)
-            get_delete_selected, refresh_delete_search = _character_search_picker(
-                all_characters, delete_initial)
+            _hint(t("delete_pick_multi"))
+            # 初始不预选角色（传 []）；用户点选列表项、全选或清空时清除旧校验错误。
+            get_delete_selected, refresh_delete_search, _select_all_delete, _clear_delete = (
+                _character_multi_picker(
+                    all_characters, [],
+                    on_change=lambda: delete_error.config(text=""),
+                )
+            )
             delete_error = _error_label()
 
-            def _refresh_picker(select_key=None):
-                """在删除角色后重建删除页搜索候选并尽量保持有效选中。
+            def _refresh_picker(select_keys=None):
+                """重建删除页的搜索候选与多选列表，并尽量保留有效已选角色。
 
                 参数:
-                    select_key: 可选，优先选中的键名；无效时沿用搜索器当前选择，再无效时取
-                        主界面选中角色（有效）或最新 all_characters 的首位。
+                    select_keys: 可选的期望已选键名序列；只保留仍存在于最新
+                        all_characters 中的键，其余丢弃（传 None 或 [] 即保持空选择）。
                 副作用:
-                    清空 delete_error；若已无任何角色，刷新搜索器为空并显示 t("no_characters")；
-                    否则调用 refresh_delete_search(最新 all_characters, 选定键名) 重建候选。
-                    无返回值。
+                    清空 delete_error；若已无任何角色，把多选器刷新为空并显示
+                    t("no_characters")；否则调用 refresh_delete_search(最新 all_characters,
+                    有效已选列表) 重建列表、清空搜索框并刷新摘要。无返回值。
                 """
                 # 重建候选；角色被删除后调用
                 delete_error.config(text="")
                 if not all_characters:
-                    refresh_delete_search([], None)
+                    refresh_delete_search([], [])
                     delete_error.config(text=t("no_characters"))
                     return
-                if select_key in all_characters:
-                    key = select_key
-                elif get_delete_selected() in all_characters:
-                    key = get_delete_selected()
-                else:
-                    key = selected["en"] if selected["en"] in all_characters else all_characters[0]
-                refresh_delete_search(all_characters, key)
+                valid_keys = [key for key in (select_keys or []) if key in all_characters]
+                refresh_delete_search(all_characters, valid_keys)
 
             def _commit_delete():
-                """确认并删除删除页当前选中的角色，然后刷新主页与删除页。
+                """确认并批量删除删除页所有已选角色，然后刷新主页与删除页。
 
-                无参数、无返回值。校验搜索器当前选择仍在 all_characters 中，否则显示/弹出
-                err_no_selection；记录显示名并弹出 askyesno 二次确认，取消即返回。调用
-                fileOperations.remove_character(en)（同时删生日/名称及收藏键），捕获 OSError
-                提示 err_delete_failed，返回 False 时提示 err_no_selection。成功后清空错误、
-                调用 _reload_characters() 重读数据并让主界面选择最近生日角色（或清空），
-                调用 _refresh_picker() 更新本页候选，最后提示删除成功。
+                无参数、无返回值。从多选器读取当前已选键名列表；为空或包含已不存在于
+                all_characters 的键时，在页面和消息框提示 err_no_selection。否则在删除前
+                记录显示名映射：仅选 1 位时使用原 delete_confirm 文案，多选时使用
+                delete_confirm_batch 列出数量与名称预览（最多展示 5 个），随后弹出
+                askyesno 二次确认，取消即返回且不改动任何数据。
+
+                确认后调用 fileOperations.remove_characters(keys)，一次写入完成多角色
+                删除并清理收藏（后端失败时尽力回滚）；捕获 OSError 写入/读取异常并提示
+                err_delete_failed，返回空列表时提示 err_no_selection。成功后清空错误、
+                调用 _reload_characters() 重读数据并让主界面回退到最近生日角色（或清空），
+                用删除后仍有效的已选键调用 _refresh_picker 更新本页候选/摘要，最后按实际
+                删除数量弹出 delete_success 或 delete_success_batch 结果提示。
 
                 副作用:
-                    可能写角色与收藏 JSON 删除记录、重建主界面和选择器、弹出多个消息框。
+                    可能写入角色生日、名称与收藏 JSON 删除记录；重建主界面和删除页多选器；
+                    弹出确认框与成功/失败消息框。
                 """
-                en = get_delete_selected()
-                if en is None or en not in all_characters:
+                keys = get_delete_selected()
+                if not keys or any(key not in all_characters for key in keys):
                     delete_error.config(text=t("err_no_selection"))
                     _notify(False, t("err_no_selection"))
                     return
-                display_name = names.get(en, en)
-                if not messagebox.askyesno(t("delete_character"),
-                                           t("delete_confirm", name=display_name),
+                display_names = {key: names.get(key, key) for key in keys}
+                if len(keys) == 1:
+                    confirm_text = t("delete_confirm", name=display_names[keys[0]])
+                else:
+                    confirm_text = t(
+                        "delete_confirm_batch", n=len(keys),
+                        names=_preview_names(keys, display_names, limit=5))
+                if not messagebox.askyesno(t("delete_character"), confirm_text,
                                            parent=dialog):
                     return
                 try:
-                    removed = fileOperations.remove_character(en)
+                    removed = fileOperations.remove_characters(keys)
                 except OSError as exc:
                     msg = t("err_delete_failed", error=exc)
                     delete_error.config(text=msg)
@@ -1718,10 +1945,17 @@ def build_window():
                     return
                 delete_error.config(text="")
                 _reload_characters()
-                _refresh_picker()
-                _notify(True, t("delete_success", name=display_name))
+                # 删除后保留仍有剩余的角色选择（通常全被删光，已选集合为空）。
+                _refresh_picker(get_delete_selected())
+                if len(removed) == 1:
+                    message = t("delete_success", name=display_names[removed[0]])
+                else:
+                    message = t(
+                        "delete_success_batch", n=len(removed),
+                        names=_preview_names(removed, display_names, limit=5))
+                _notify(True, message)
 
-            _refresh_picker(selected["en"])
+            _refresh_picker()
 
             row = _button_row()
             _primary_button(row, t("btn_delete"), _commit_delete,
@@ -1862,8 +2096,30 @@ def build_window():
         # 让设置窗口独占输入，避免操作期间误触主窗口；销毁 dialog 时 Tk 自动释放 grab。
         dialog.grab_set()
 
+    def _open_calendar():
+        """打开当前月份的生日日历窗口（周一列起、只显示真实公历日期）。
+
+        无参数、无返回值。从用户数据目录读取当前生日映射并复制当前显示名缓存，
+        连同主界面角色顺序与 clock.today()（受开发者模式测试时间影响）交给
+        calendarView.open_calendar 构建独立 Toplevel 窗口。读盘失败时弹出错误框
+        并返回；打开过程不修改角色、收藏、设置或时钟，关闭窗口后主界面状态不变。
+        """
+        try:
+            birthday_data = fileOperations.read_all_characters_birthday()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(t("op_fail_title"), str(exc), parent=root)
+            return
+        name_data = dict(names)
+        # 若生日表里存在名称缓存未覆盖的键，用键名兜底，保证日历不丢角色。
+        for key in birthday_data:
+            name_data.setdefault(key, key)
+        # 保持主界面 all_characters 顺序（收藏优先/生日临近），末尾补上未在其中的键。
+        order = list(dict.fromkeys(list(all_characters) + list(birthday_data)))
+        calendarView.open_calendar(root, translator, birthday_data, name_data,
+                                   order=order, today=clock.today())
+
     # ---------- 顶部标题栏 ----------
-    # 顶部深色背景区：上排右侧为设置按钮；下方居中放应用标题和精确到秒的日期时间。
+    # 顶部深色背景区：上排右侧为日历与设置按钮；下方居中放应用标题和精确到秒的日期时间。
     header = tk.Frame(root, bg=theme.HEADER_BG)
     header.pack(fill="x")
 
@@ -1876,6 +2132,14 @@ def build_window():
                                 relief="flat", bd=0, font=theme.FONT_META,
                                 cursor="hand2", padx=8, pady=2)
     settings_button.pack(side="right", padx=(12, 0), pady=(10, 0))
+
+    calendar_button = tk.Button(topbar, command=_open_calendar,
+                                bg=theme.HEADER_BG, fg=theme.HEADER_SUB,
+                                activebackground=theme.HEADER_BG,
+                                activeforeground=theme.HEADER_FG,
+                                relief="flat", bd=0, font=theme.FONT_META,
+                                cursor="hand2", padx=8, pady=2)
+    calendar_button.pack(side="right", padx=(12, 0), pady=(10, 0))
 
     title = tk.Label(header, bg=theme.HEADER_BG, fg=theme.HEADER_FG,
                      font=theme.FONT_TITLE)

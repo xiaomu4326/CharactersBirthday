@@ -12,6 +12,7 @@
     characterActions.py 收藏、增删改、恢复初始设置、启动读回存储
     developer.py        开发者模式测试时间与控制条
     notifications.py    生日系统通知排期
+    calendarView.py     生日日历页（按真实公历日期标注角色生日）
     uiWidgets.py        通用 Flet 页面骨架/按钮/搜索选择器/弹窗
     theme.py            配色与字号
     constants.py        存储键、导出格式与通知参数

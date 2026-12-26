@@ -3,7 +3,7 @@
 ; User data lives in %APPDATA%\CharactersBirthday and is never stored under Program Files.
 
 #ifndef MyAppVersion
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\dist\CharactersBirthday"

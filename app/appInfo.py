@@ -11,7 +11,7 @@ project.version、移动端内嵌数据模块 apk/app/data.py 的 APP_VERSION
 
 # ---------- 应用元信息 ----------
 # 应用版本号字符串；采用“主版本.次版本.修订号”形式，仅用于展示与打包信息核对。
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # 项目 GitHub 仓库的 HTTPS 地址；只作为文本/链接目标，本模块本身不访问网络。
 GITHUB_URL = "https://github.com/xiaomu4326/CharactersBirthday"

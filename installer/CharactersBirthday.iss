@@ -1,9 +1,9 @@
-﻿; Inno Setup 6 script: standard per-machine Windows installer for CharactersBirthday.
+; Inno Setup 6 script: standard per-machine Windows installer for CharactersBirthday.
 ; Build with build_windows_installer.ps1 (passes MyAppVersion / BuildDir / OutputDir / IconFile).
 ; User data lives in %APPDATA%\CharactersBirthday and is never stored under Program Files.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.9"
+#define MyAppVersion "1.2.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\dist\CharactersBirthday"

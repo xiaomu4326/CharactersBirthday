@@ -8,7 +8,7 @@
 设置」与判断默认键名的依据。
 
 数据区块与字段含义：
-- APP_VERSION：APK 应用版本（"1.1.0"），应与 apk/pyproject.toml 的 [project].version 及根目录
+ - APP_VERSION：APK 应用版本（"1.2.0"），应与 apk/pyproject.toml 的 [project].version 及根目录
   app/appInfo.py 的 APP_VERSION 保持一致。
 - GITHUB_URL：关于页展示并在点击时打开的仓库地址。
 - MIT_LICENSE：嵌入 APK 的 MIT License 全文，保留原有换行与版权行，供关于页折叠查看。
@@ -35,7 +35,7 @@ settingsViews、characterActions、notifications、transferView、birthdayCore �
 # ---------- 应用元信息 ----------
 # 应用元信息（版本号需与 apk/pyproject.toml、根目录 appInfo.py 保持一致）
 # 实际文件位于 app/appInfo.py；版本号也用于「关于」页显示，发布时需与打包配置对齐。
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 # GitHub 仓库地址；关于页展示并在点击「打开链接」时交给 UrlLauncher。
 GITHUB_URL = "https://github.com/xiaomu4326/CharactersBirthday"
 # ---------- MIT License 全文 ----------

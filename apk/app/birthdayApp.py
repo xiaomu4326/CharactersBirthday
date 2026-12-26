@@ -53,6 +53,8 @@ class BirthdayApp(UiMixin, HomeMixin, SettingsMixin, CharacterViewMixin,
         返回 None。初始化顺序有依赖：先关闭上次可能残留的开发者测试时钟并读取真实日期，
         再建立共享 state 与系统通知服务；随后创建主页控件（_init_home_widgets）、开发者控制
         条（_init_dev_widgets），最后把两者一起挂到页面（_mount_home 使用 self.dev_bar）。
+        同时清零 Flet 根 View 默认的 10dp 内边距、设置统一背景色与透明系统栏样式，避免
+        主页四周出现默认留白边框，并让状态栏/导航栏图标在深色顶部与浅色底部背景上清晰可见。
 
         此刻尚未调用 _build_cards/_apply_lang，列表与卡片为空，界面文案和持久化数据由 run()
         及随后启动的 _load_custom_characters 补齐。失败路径：Flet 控件构造、通知服务构造或
@@ -60,6 +62,26 @@ class BirthdayApp(UiMixin, HomeMixin, SettingsMixin, CharacterViewMixin,
         创建并注册控件、初始化锁和若干可变容器。
         """
         self.page = page
+        # Flet 根 Page 的默认 root View 自带四周 10dp 内边距且背景透明（显示为系统白底），
+        # 在全面屏手机上会形成一圈边框，顶部还会叠加状态栏高度显得留白更大。这里把根 View
+        # 内边距清零并使用应用底色，让主页的深色标题栏与浅色内容区铺满整个屏幕；同时在
+        # Android 14 及以下通过 MainActivity 开启 edge-to-edge，Android 15+ 沿用系统强制
+        # 全屏行为。状态栏透明并配浅色图标（顶部为深色标题栏），导航栏透明并配深色图标
+        # （底部为浅色应用背景），关闭系统自动对比度遮罩以保持配色一致；原生 MainActivity
+        # 先设置首帧前的系统栏外观，这里再通过 Flet Theme 覆盖 Flutter 首帧后的默认样式。
+        self.page.padding = 0
+        self.page.bgcolor = BG
+        self.page.theme = ft.Theme(
+            system_overlay_style=ft.SystemOverlayStyle(
+                status_bar_color=ft.Colors.TRANSPARENT,
+                status_bar_icon_brightness=ft.Brightness.LIGHT,
+                system_navigation_bar_color=ft.Colors.TRANSPARENT,
+                system_navigation_bar_divider_color=ft.Colors.TRANSPARENT,
+                system_navigation_bar_icon_brightness=ft.Brightness.DARK,
+                enforce_system_status_bar_contrast=False,
+                enforce_system_navigation_bar_contrast=False,
+            )
+        )
         reset_dev_clock()   # 每次启动应用：开发者测试时间从真实时间开始
         # 可变状态：语言、当前选中角色、今天日期、全部角色列表、Top 数量等
         # 先重置时钟再取 today，确保启动时的「今天」一定是系统真实日期而不是上次测试时间。
@@ -129,7 +151,8 @@ class BirthdayApp(UiMixin, HomeMixin, SettingsMixin, CharacterViewMixin,
         1. _build_cards() 按 state["favorites"] 重建下拉与卡片，填充 all/top/top_count 等；
         2. 若存在有效生日角色，默认选中最近生日的第一位（top[0][0]）；
         3. _apply_lang() 刷新界面文案，再对选中项调用 _select() 同步高亮与详情卡；
-        4. 注册 page.on_resize 回调（覆盖旧回调），强制 page.update()，并同步下拉菜单高度；
+        4. 注册 page.on_resize 菜单高度回调与 page.on_view_pop 系统返回处理回调，强制
+           page.update()，并同步下拉菜单高度；
         5. 通过 page.run_task 非阻塞启动 _tick()（永不结束的每秒刷新）、_load_custom_characters()
            （读回客户端存储、刷新界面、弹应用内生日提示并排期系统提醒）；
         6. 若 notifications 非 None，再启动 request_permissions() 请求通知权限（Android 13+）。
@@ -148,6 +171,9 @@ class BirthdayApp(UiMixin, HomeMixin, SettingsMixin, CharacterViewMixin,
         # 首帧渲染后才知道真实窗口高度：立即算一次，之后旋转/分屏再跟着更新
         # 事件对象未被使用，lambda 只负责把 resize 通知转成菜单高度同步。
         self.page.on_resize = lambda e: self._sync_dropdown_menu_height()
+        # 系统返回键 / 两侧向内滑动的返回手势统一交给 _on_system_view_pop 弹栈，
+        # 避免 Flutter 路由已退回主页而 Python 的 page.views 仍残留旧页导致按钮失效。
+        self.page.on_view_pop = self._on_system_view_pop
         self.page.update()
         self._sync_dropdown_menu_height()
         # run_task 返回后协程仍在页面事件循环中运行；_tick 内是 while True 循环。

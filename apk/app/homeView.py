@@ -140,7 +140,10 @@ class HomeMixin:
         构造顶部栏（右上设置按钮、标题、实时日期）、角色选择行、详情卡片、页脚容器，然后
         调用 ``page.add`` 添加一个占满可用空间的 ``SafeArea`` + ``Column``。列顺序为
         顶部栏、选择行、详情卡、``cards_list``（其内部再渲染收藏区和 Top5 分区标题与
-        卡片）、页脚以及默认隐藏的 ``self.dev_bar``。
+        卡片）、页脚以及默认隐藏的 ``self.dev_bar``。顶部栏 Container 的深色背景延伸到
+        状态栏后方，其内容用内嵌 SafeArea(avoid_intrusions_top=True) 避开状态栏图标；
+        外层 SafeArea 只保留底部导航栏安全边距（仅 avoid_intrusions_bottom=True），
+        配合根 View 零内边距实现全屏铺满。
 
         返回:
             无返回值。
@@ -150,16 +153,25 @@ class HomeMixin:
             调用 ``page.update()`` 或修改业务数据。依赖 ``_init_home_widgets`` 与
             ``_init_dev_widgets`` 已先执行。
         """
+        # 顶部深色背景必须铺到屏幕最上沿（状态栏后方）而不是被 SafeArea 推到下方：
+        # 因此把 SafeArea(avoid_intrusions_top=True) 放进 Container 内部，只让按钮/标题避开状态栏图标区域，
+        # 外层 Container 的 HEADER_BG 背景负责覆盖整个状态栏区域，彻底消除顶部白边。
         header = ft.Container(
-            content=ft.Column(
-                [
-                    ft.Row([self.calendar_button, self.settings_button],
-                           alignment=ft.MainAxisAlignment.END),
-                    self.title_text,
-                    self.subtitle_text,
-                ],
-                spacing=0,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            content=ft.SafeArea(
+                avoid_intrusions_top=True,
+                avoid_intrusions_left=False,
+                avoid_intrusions_right=False,
+                avoid_intrusions_bottom=False,
+                content=ft.Column(
+                    [
+                        ft.Row([self.calendar_button, self.settings_button],
+                               alignment=ft.MainAxisAlignment.END),
+                        self.title_text,
+                        self.subtitle_text,
+                    ],
+                    spacing=0,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                ),
             ),
             bgcolor=HEADER_BG,
             padding=ft.Padding(0, 8, 0, 18),
@@ -207,8 +219,15 @@ class HomeMixin:
             margin=ft.Margin(0, 6, 0, 14),
         )
 
+        # 根 Page 已清零内边距：外层不再用默认四周 SafeArea（否则左右/顶部仍留系统背景边框），
+        # 只把 avoid_intrusions_bottom 设为 True 避开手势导航条，其余方向 False，
+        # 让深色顶部栏与浅色内容背景真正铺满左右与上方屏幕边缘。
         self.page.add(
             ft.SafeArea(
+                avoid_intrusions_top=False,
+                avoid_intrusions_left=False,
+                avoid_intrusions_right=False,
+                avoid_intrusions_bottom=True,
                 content=ft.Column(
                     [header, select_row, detail, self.cards_list,
                      footer_row, self.dev_bar],
@@ -738,6 +757,31 @@ class HomeMixin:
         else:
             self.page.views.pop()
         self.page.update()
+
+    def _on_system_view_pop(self, e):
+        """响应系统返回键 / 边缘返回手势触发的页面弹出事件（Flet ``ViewPopEvent``）。
+
+        参数:
+            e: Flet 传入的事件对象；``e.view`` 为本次请求弹出的视图，可能为 ``None``。
+
+        返回:
+            无返回值。
+
+        副作用:
+            仅当页面栈中还有上层视图时，调用 ``_pop_page`` 精确移除该视图并
+            ``page.update()``，使 Python 的 ``page.views`` 与 Flutter 侧路由保持同步；
+            不写存储或业务数据。若只有主页根视图则直接返回，把返回动作留给系统处理应用
+            退出/最小化。未注册此处理器时，系统返回手势可能只让 Flutter 侧退场而
+            Python 页面栈仍残留旧视图，返回主页后再次点击入口会压入错位路由或留下不可见
+            的遮罩，表现为按钮全部无法点击、只能强行退出应用恢复。上层对话框由 Flet
+            的 Navigator 先关闭（见 ``UiMixin._page`` 的 ``on_confirm_pop`` 兼容处理），
+            到达这里的 view_pop 表示整页已经实际弹出，因此必须同步移除，不能因对话框
+            列表非空而跳过。
+        """
+        # 根视图不允许被弹掉；此时不处理，让 Android 按默认行为退到桌面。
+        if len(self.page.views) <= 1:
+            return
+        self._pop_page(getattr(e, "view", None))
 
     async def _tick(self):
         """主页每秒刷新循环：更新倒计时/时钟，跨应用日期时重排卡片和文案。

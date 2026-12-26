@@ -81,14 +81,20 @@ class UiMixin:
                 让导航/星期栏保持固定，仅由页内的日期网格自己滚动。
 
         返回:
-            配置好的 ``ft.View``。内容位于 ``ft.SafeArea`` 中，列横向拉伸并占满可用空间。
+            配置好的 ``ft.View``。内容位于 ``ft.SafeArea`` 中，列横向拉伸并占满可用空间；
+            视图带 ``on_confirm_pop`` 回调，配合 ``page.on_view_pop`` 处理系统返回手势。
 
         副作用:
             无持久化或数据修改；返回按钮的导航副作用由 ``_page_appbar`` 注册的回调触发。
         """
         # 整页骨架：顶栏 + 内容列；默认整页可滚动，日历页关闭整页滚动以固定星期栏。
+        # on_confirm_pop 是 Flet 1.0.5 的必要兼容参数：不设置时，Android 返回手势遇到
+        # 上层打开的对话框/菜单会把底下的整页一起弹出（同时触发 view_pop 与对话框关闭）；
+        # 设置该回调后，Flet 会先交给 Navigator.maybePop 关闭最顶层对话框，再次返回才弹出
+        # 本页并触发 page.on_view_pop，由宿主 _on_system_view_pop 同步移除 page.views 中的视图。
         return ft.View(
             route=route,
+            on_confirm_pop=self._confirm_view_pop,
             appbar=self._page_appbar(
                 ft.Text(title, size=FONT_SUB, weight="bold", color=HEADER_FG)
             ),
@@ -107,6 +113,27 @@ class UiMixin:
             bgcolor=BG,
             padding=ft.Padding(16, 12, 16, 16),
         )
+
+    async def _confirm_view_pop(self, e):
+        """允许当前整页在系统返回手势/返回键确认后正常弹出。
+
+        参数:
+            e: Flet 传给 ``View.on_confirm_pop`` 的控件事件；``e.control`` 为待弹出的
+                当前 ``ft.View``（旧版本客户端可能直接传入视图对象）。
+
+        返回:
+            无返回值（异步协程由 Flet 事件循环调度）。
+
+        副作用:
+            调用当前视图的 ``confirm_pop(True)`` 向客户端确认允许弹出；实际从
+            ``page.views`` 移除以及刷新页面仍由随后的 ``_on_system_view_pop`` /
+            ``_pop_page`` 完成，本方法不修改业务数据或存储。若当前 Flet 客户端直接
+            走 Navigator 弹出而不调用本回调，也不会影响正常返回。
+        """
+        view = getattr(e, "control", None) or e
+        confirm = getattr(view, "confirm_pop", None)
+        if confirm is not None:
+            await confirm(True)
 
     def _settings_entry(self, text, color, on_click):
         """构造设置菜单中的一行可点击卡片。

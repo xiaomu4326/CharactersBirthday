@@ -9,6 +9,11 @@ CalendarMixin 提供主页「日历」入口打开的整页月历：
 - 每格上方为日号，下方在对应日期格内列出当天生日的角色显示名（手机小方块最多
   展示 2 位、较宽方块最多 3 位，其余概括为 calendar_more）；今天格使用浅蓝底与
   强调色粗边框，有生日的日期使用强调色日号、名字与边框；
+- 带生日的日期格可点击：当天只有 1 位角色时，点击日期格空白/日号直接返回主页面并
+  自动选中该角色；当天有多位角色时，点击日期格空白/日号先弹出模态角色选择窗口
+  列出当天全部角色，点选其中一位后再返回主页面并选中（同日角色超过 5 位时角色
+  列表可上下滑动）；点击具体角色名仍直接选中被点击的那位角色。选中后主页下拉框、
+  卡片高亮和详情倒计时同步到该角色；
 - 顶部可切换上个月 / 下个月，或「回到本月」；页面只读取当前内存角色数据
   （BIRTHDAYS / NAMES / state['all']），不写存储、不改语言。
 
@@ -64,8 +69,8 @@ def month_weeks(year, month):
     return [[day if day.month == month else None for day in week] for week in weeks]
 
 
-def month_birthdays(year, month, birthday_data, names, order=None):
-    """收集某年某月真实日期上的生日角色（按角色顺序分组）。
+def month_birthday_entries(year, month, birthday_data, names, order=None):
+    """收集某年某月真实日期上的生日角色，保留键名与显示名（按角色顺序分组）。
 
     参数:
         year: 当前显示的公历年份，用于判断该年 2 月是否有 29 日。
@@ -75,10 +80,11 @@ def month_birthdays(year, month, birthday_data, names, order=None):
         order: 可选角色键名顺序（APK 使用 state['all']）；None 时按
             birthday_data 的插入顺序。只遍历 birthday_data 中存在的键。
     返回:
-        dict[int, list[str]]：日号 -> 当天角色显示名列表（保持 order 顺序、键去重）。
-        仅保留 birth_month == month 且 birth_day <= 当月真实天数
-        (calendar.monthrange(year, month)[1]) 的条目；所以 08-32 等不存在的
-        日期不会被收录，02-29 只在闰年 2 月（29 天）被收录；非法/缺失生日忽略。
+        dict[int, list[tuple[str, str]]]：日号 -> 当天角色的 (键名, 显示名) 列表
+        （保持 order 顺序、键去重）。仅保留 birth_month == month 且
+        birth_day <= 当月真实天数（calendar.monthrange(year, month)[1]）的条目；
+        所以 08-32 等不存在的日期不会被收录，02-29 只在闰年 2 月（29 天）被收录；
+        非法/缺失生日忽略。键名用于点击日历后回主页定位并选中角色，显示名用于标注。
     """
     days_in_month = calendar.monthrange(year, month)[1]
     keys = list(order) if order is not None else list(birthday_data.keys())
@@ -94,8 +100,18 @@ def month_birthdays(year, month, birthday_data, names, order=None):
         birth_month, birth_day = parsed
         if birth_month != month or birth_day > days_in_month:
             continue
-        grouped.setdefault(birth_day, []).append(names.get(key, key))
+        grouped.setdefault(birth_day, []).append((key, names.get(key, key)))
     return grouped
+
+
+def month_birthdays(year, month, birthday_data, names, order=None):
+    """收集某年某月真实日期上的生日角色显示名（month_birthday_entries 的简版）。
+
+    参数与 month_birthday_entries 相同；返回 dict[int, list[str]]：日号 -> 显示名
+    列表。只返回名字、不暴露键名，供统计/显示或测试使用；日期过滤规则完全一致。
+    """
+    entries = month_birthday_entries(year, month, birthday_data, names, order)
+    return {day: [name for _key, name in items] for day, items in entries.items()}
 
 
 class CalendarMixin:
@@ -122,6 +138,126 @@ class CalendarMixin:
         """
         today = _clock_today()
         self._push_page(self._view_calendar(today.year, today.month))
+
+    def _pick_character_from_calendar(self, key):
+        """从日历点击生日日期/角色名后返回主页面并自动选中该角色。
+
+        参数:
+            key: 要选中的角色键名。若键已不在 ``state['all']``（当前有效角色列表）
+                中则直接返回，不弹错也不改变页面栈。
+
+        返回:
+            无返回值。
+
+        副作用:
+            从 ``page.views`` 栈顶连续弹出所有 route 为 ``/calendar`` 的日历页
+            （翻月时日历页是原地替换的，因此通常只弹出一层，最终回到主页根视图）；
+            随后调用 HomeMixin._select(key) 同步 state['selected']、下拉框值、卡片
+            高亮与详情倒计时，最后调用 ``page.update()`` 刷新页面。不写任何存储、
+            不修改角色数据、生日或收藏。
+        """
+        if key not in self.state["all"]:
+            return
+        # 只弹出日历页，保留主页根视图；若异常地没有日历页则仍会选中并刷新当前页。
+        while len(self.page.views) > 1 and getattr(self.page.views[-1], "route", None) == "/calendar":
+            self.page.views.pop()
+        self._select(key)
+        self.page.update()
+
+    def _show_calendar_character_chooser(self, entries, year, month, day):
+        """当天有多位生日角色时，在日历页上弹出模态角色选择窗口。
+
+        参数:
+            entries: 当天的 (角色键名, 显示名) 列表（按角色顺序），包含因方块
+                大小被折叠显示的角色，保证当天所有寿星都可选。
+            year/month/day: 被点击日期，仅用于生成提示语。
+
+        返回:
+            无返回值。
+
+        副作用:
+            通过 ``page.show_dialog`` 显示一个 ``ft.AlertDialog``：标题为
+            calendar_choose_title，正文为带日期和人数占位符的 calendar_choose_prompt，
+            随后每个当天角色一个按钮（点击调用 _choose_calendar_character）与一个
+            「取消」按钮（只关闭弹窗，仍停留在日历页）。弹窗正文为紧凑的外层
+            Column（tight=True、宽 280dp）：提示语固定在上方；当日角色超过 5 位时，
+            角色按钮单独放进固定高度 240dp（约 5 行）的内层 Column(scroll=AUTO)，
+            可用手指上下滑动查看其余角色，避免弹窗超出屏幕；5 位及以内角色按钮直接
+            跟在外层 Column 中，不出现滚动区域。标题、提示语与取消按钮均不随角色
+            列表滚动。不修改任何角色数据、选中状态或页面栈。
+        """
+        option_buttons = []
+        for char_key, display_name in entries:
+            option_buttons.append(ft.TextButton(
+                content=ft.Text(display_name, size=FONT_SUB, color=ACCENT),
+                # 默认参数捕获角色键名，避免循环结束后所有按钮都指向最后一位角色。
+                on_click=lambda e, _key=char_key: self._choose_calendar_character(_key),
+            ))
+        prompt_text = ft.Text(self.t("calendar_choose_prompt", year=year, month=month,
+                                      day=day, n=len(entries)),
+                              size=FONT_SUB, color=TEXT)
+        # 外层正文始终紧凑（tight=True 防止 Flet 默认撑满弹窗高度造成大片空白），固定宽度
+        # 280dp 让提示语换行和角色按钮宽度一致；提示语永远位于滚动列表之外保持固定。
+        if len(entries) > 5:
+            # 超过 5 位角色：仅角色按钮进入内层固定高度滚动区（240dp 约容纳 5 行），
+            # 滚动区域不含提示语，因此滑动列表时提示语、标题与取消按钮都不会移动。
+            options_column = ft.Column(
+                option_buttons, spacing=4, scroll=ft.ScrollMode.AUTO, height=240,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            )
+            content_controls = [prompt_text, options_column]
+            content_spacing = 6
+        else:
+            # 5 位及以内：角色按钮直接跟随提示语排列，无需滚动，弹窗按内容自然收缩。
+            content_controls = [prompt_text] + option_buttons
+            content_spacing = 4
+        dialog = ft.AlertDialog(
+            modal=True,
+            bgcolor=CARD_BG,
+            title=ft.Text(self.t("calendar_choose_title"), size=FONT_NAME,
+                          weight="bold", color=TEXT),
+            content=ft.Column(
+                content_controls, spacing=content_spacing,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                tight=True, width=280,
+            ),
+            actions=[
+                ft.TextButton(
+                    content=ft.Text(self.t("btn_cancel"), size=FONT_SUB, color=SUBTEXT),
+                    # 取消只关闭选择弹窗并留在日历页面，不改变选中角色或页面栈。
+                    on_click=lambda e: self.page.pop_dialog(),
+                ),
+            ],
+        )
+        self.page.show_dialog(dialog)
+
+    def _choose_calendar_character(self, key):
+        """在日历多角色选择弹窗中点选角色：关闭弹窗后按标准流程回主页选中。
+
+        参数:
+            key: 选中的角色键名。无返回值。先调用 ``page.pop_dialog()`` 关闭选择
+            弹窗，再委托 ``_pick_character_from_calendar`` 弹出日历页、同步主页
+            选中状态（下拉框/卡片/详情）并刷新页面；不写存储、不修改角色数据。
+        """
+        self.page.pop_dialog()
+        self._pick_character_from_calendar(key)
+
+    def _activate_calendar_day(self, entries, year, month, day):
+        """点击日期格空白或日号时的统一入口：1 位直接选中，多位弹选择窗口。
+
+        参数:
+            entries: 当天全部 (角色键名, 显示名) 列表；空列表直接返回。
+            year/month/day: 被点击日期，供多角色选择窗口显示提示。
+        副作用:
+            len(entries) == 1 时调用 _pick_character_from_calendar 直接回主页并选中；
+            大于 1 时调用 _show_calendar_character_chooser 弹选择窗口；不写存储。
+        """
+        if not entries:
+            return
+        if len(entries) == 1:
+            self._pick_character_from_calendar(entries[0][0])
+        else:
+            self._show_calendar_character_chooser(entries, year, month, day)
 
     def _show_calendar_month(self, year, month):
         """切换到指定年月：重建日历页并替换栈顶（若栈顶不是日历则压栈）。
@@ -165,7 +301,10 @@ class CalendarMixin:
             日期网格每格固定为 ``cell_size × cell_size`` 正方形：边长按 page.width
             计算并限制在 40~72 dp，确保手机、平板以及月份切换时方块大小一致；空补位
             格也是同边长透明方块。每个日期格显示日号与当天角色显示名（小方块最多 2 位、
-            较宽方块最多 3 位，其余显示 calendar_more）。
+            较宽方块最多 3 位，其余显示 calendar_more）。带生日的日期格可点击：单角色
+            日期点击日期格本体/日号直接回主页选中；多角色日期点击日期格本体/日号会先
+            弹出 _show_calendar_character_chooser 选择窗口列出当天全部角色，点选后再
+            回主页选中；具体角色名用 GestureDetector 单独响应并直接选中被点击的那一位。
 
         副作用:
             仅读取当前内存 BIRTHDAYS / NAMES / state['all']、page.width 与
@@ -175,8 +314,8 @@ class CalendarMixin:
         """
         today = _clock_today()
         weeks = month_weeks(year, month)
-        birthdays = month_birthdays(year, month, BIRTHDAYS, NAMES, self.state["all"])
-        total = sum(len(v) for v in birthdays.values())
+        birthday_entries = month_birthday_entries(year, month, BIRTHDAYS, NAMES, self.state["all"])
+        total = sum(len(v) for v in birthday_entries.values())
 
         # 正方形边长：页面内容宽度 = page.width - 左右各 16 内边距；7 列之间共 6 个 4dp 间距。
         # 下限 40dp 保证极小窗口仍可读，上限 72dp 防止平板/横屏方块过大；同一次页面构建
@@ -218,7 +357,9 @@ class CalendarMixin:
                     # 前后补位格：与日期格同为 cell_size×cell_size 的透明正方形，保持七列对齐。
                     cells.append(ft.Container(width=cell_size, height=cell_size))
                     continue
-                names_here = birthdays.get(day.day, [])
+                day_entries = birthday_entries.get(day.day, [])
+                names_here = [name for _key, name in day_entries]
+                first_key = day_entries[0][0] if day_entries else None
                 is_today = day == today
                 cell_bg = "#EAF0F7" if is_today else CARD_BG
                 border_color = ACCENT if (is_today or names_here) else CARD_BORDER
@@ -231,10 +372,16 @@ class CalendarMixin:
                             max_lines=1),
                 ]
                 # 日号下方标注角色显示名：强制单行 + 省略号，竖屏手机最多 2 位、宽屏最多 3 位。
-                for display_name in names_here[:max_names]:
-                    cell_items.append(ft.Text(
+                # 每个名字包在 GestureDetector 中：同一天有多位角色时点具体名字就选中该角色；
+                # 点名字以外区域（日号/空白/折叠计数）由外层 Container 选中当天第一位角色。
+                for char_key, display_name in day_entries[:max_names]:
+                    name_content = ft.Text(
                         display_name, size=name_size, color=ACCENT, max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.CENTER,
+                    )
+                    cell_items.append(ft.GestureDetector(
+                        content=name_content,
+                        on_tap=lambda e, _key=char_key: self._pick_character_from_calendar(_key),
                     ))
                 if len(names_here) > max_names:
                     cell_items.append(ft.Text(
@@ -243,14 +390,22 @@ class CalendarMixin:
                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                         text_align=ft.TextAlign.CENTER,
                     ))
-                cells.append(ft.Container(
+                cell_kwargs = dict(
                     content=ft.Column(cell_items, spacing=0,
                                       horizontal_alignment=ft.CrossAxisAlignment.CENTER),
                     width=cell_size, height=cell_size, bgcolor=cell_bg,
                     border=_border(2 if is_today else 1, border_color),
                     border_radius=8, padding=ft.Padding(2, 2, 2, 2),
                     alignment=ft.Alignment.TOP_CENTER,
-                ))
+                )
+                # 只有带生日的日期可点击；默认参数捕获当天全部角色元组与日期，翻月
+                # 重建后仍指向正确角色：1 位直接回主页选中，多位弹出角色选择窗口。
+                if first_key is not None:
+                    cell_kwargs["on_click"] = (
+                        lambda e, _entries=tuple(day_entries), _y=year, _m=month, _d=day.day:
+                            self._activate_calendar_day(_entries, _y, _m, _d)
+                    )
+                cells.append(ft.Container(**cell_kwargs))
             rows.append(ft.Row(cells, spacing=4, alignment=ft.MainAxisAlignment.CENTER,
                                vertical_alignment=ft.CrossAxisAlignment.START))
 

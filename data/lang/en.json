@@ -69,6 +69,8 @@
     "calendar_summary": "{n} birthdays this month",
     "calendar_weekdays": "Mon Tue Wed Thu Fri Sat Sun",
     "calendar_more": "+{n} more",
+    "calendar_choose_title": "Choose a character",
+    "calendar_choose_prompt": "{n} characters have birthdays on {month}/{day}/{year}. Choose one to view on the home screen:",
     "character_settings": "Character settings",
     "language_settings": "Language settings",
     "btn_close": "Close",

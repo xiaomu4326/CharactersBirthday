@@ -19,8 +19,8 @@
 - NAMES：dict[str, str]，角色键名 → 界面显示名（中日文/日文等原文），当前 31 项，键集合与
   BIRTHDAYS 一致；界面通常以 NAMES.get(key, key) 兜底。
 - TRANSLATIONS：dict[str, dict[str, str]]，语言代码（zh/en/ja）→ 文案键 → 模板字符串。
-  每种语言当前各 134 项：除 APK 专用的 birthday_notification 外，其余与根目录
-  data/lang/<lang>.json（当前 133 项）对应。文案中的 {name}/{key}/{n}/{top} 等占位符由 BirthdayApp.t 用
+  每种语言当前各 136 项：除 APK 专用的 birthday_notification 外，其余与根目录
+  data/lang/<lang>.json（当前 135 项）对应。文案中的 {name}/{key}/{n}/{top} 等占位符由 BirthdayApp.t 用
   str.format 填充，日期格式键还带格式说明（如 {hour:02d}）。
 
 注意：TRANSLATIONS 中的 birthday_notification 为 APK 专用（生日通知），
@@ -180,6 +180,8 @@ TRANSLATIONS = {'zh': {'app_title': '角色生日倒计时',
         'calendar_summary': "本月 {n} 位角色生日",
         'calendar_weekdays': "一 二 三 四 五 六 日",
         'calendar_more': "另有 {n} 位",
+        'calendar_choose_title': "选择角色",
+        'calendar_choose_prompt': "{year}年{month}月{day}日有 {n} 位角色生日，请选择要在主页查看的角色：",
         'character_settings': '角色设置',
         'language_settings': '语言设置',
         'btn_close': '关闭',
@@ -314,6 +316,8 @@ TRANSLATIONS = {'zh': {'app_title': '角色生日倒计时',
         'calendar_summary': "{n} birthdays this month",
         'calendar_weekdays': "Mon Tue Wed Thu Fri Sat Sun",
         'calendar_more': "+{n} more",
+        'calendar_choose_title': "Choose a character",
+        'calendar_choose_prompt': "{n} characters have birthdays on {month}/{day}/{year}. Choose one to view on the home screen:",
         'character_settings': 'Character settings',
         'language_settings': 'Language settings',
         'btn_close': 'Close',
@@ -448,6 +452,8 @@ TRANSLATIONS = {'zh': {'app_title': '角色生日倒计时',
         'calendar_summary': "今月の誕生日：{n} 人",
         'calendar_weekdays': "月 火 水 木 金 土 日",
         'calendar_more': "他 {n} 名",
+        'calendar_choose_title': "キャラクターを選択",
+        'calendar_choose_prompt': "{year}年{month}月{day}日は {n} 名のキャラクターの誕生日です。ホームで表示するキャラクターを選んでください：",
         'character_settings': 'キャラクター設定',
         'language_settings': '言語設定',
         'btn_close': '閉じる',

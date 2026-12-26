@@ -69,6 +69,8 @@
     "calendar_summary": "今月の誕生日：{n} 人",
     "calendar_weekdays": "月 火 水 木 金 土 日",
     "calendar_more": "他 {n} 名",
+    "calendar_choose_title": "キャラクターを選択",
+    "calendar_choose_prompt": "{year}年{month}月{day}日は {n} 名のキャラクターの誕生日です。ホームで表示するキャラクターを選んでください：",
     "character_settings": "キャラクター設定",
     "language_settings": "言語設定",
     "btn_close": "閉じる",

@@ -2103,6 +2103,8 @@ def build_window():
         连同主界面角色顺序与 clock.today()（受开发者模式测试时间影响）交给
         calendarView.open_calendar 构建独立 Toplevel 窗口。读盘失败时弹出错误框
         并返回；打开过程不修改角色、收藏、设置或时钟，关闭窗口后主界面状态不变。
+        传入 on_select_character 回调后，点击日历里有生日的日期/角色名会关闭日历，
+        回到主窗口并自动选中对应角色（下拉框、卡片高亮与详情倒计时同步更新）。
         """
         try:
             birthday_data = fileOperations.read_all_characters_birthday()
@@ -2115,8 +2117,28 @@ def build_window():
             name_data.setdefault(key, key)
         # 保持主界面 all_characters 顺序（收藏优先/生日临近），末尾补上未在其中的键。
         order = list(dict.fromkeys(list(all_characters) + list(birthday_data)))
+
+        def _select_from_calendar(key):
+            """从日历点击生日角色后回到主窗口并选中该角色。
+
+            参数:
+                key: 日历回调传入的角色键名。若该键不在当前 all_characters 中
+                    （例如数据刚被其他窗口改动）则忽略，避免选中已不存在的角色。
+            副作用:
+                把主窗口取消图标化并提到前台、聚焦；调用 _select(key) 同步下拉框、
+                卡片高亮与详情倒计时，让主页自动显示该角色的生日信息。不修改角色
+                数据、收藏或设置。无返回值。
+            """
+            if key not in all_characters:
+                return
+            root.deiconify()
+            root.lift()
+            _select(key)
+            root.focus_force()
+
         calendarView.open_calendar(root, translator, birthday_data, name_data,
-                                   order=order, today=clock.today())
+                                   order=order, today=clock.today(),
+                                   on_select_character=_select_from_calendar)
 
     # ---------- 顶部标题栏 ----------
     # 顶部深色背景区：上排右侧为日历与设置按钮；下方居中放应用标题和精确到秒的日期时间。

@@ -8,6 +8,11 @@
   纵向滚动条，内容超过可视高度时可滚轮/拖动滚动条上下滑动；月份切换时回到顶部。
 - 今天格浅蓝底 + 强调色粗边框；有生日的日期强调日号、角色名与边框；每个日期
   数字下方列出当天角色显示名（最多 3 位，超出用 calendar_more 概括）。
+- 带生日的日期格/角色名可点击（鼠标手形光标）：当天只有一位生日角色时，点击日期格
+  或日号直接选中该角色；当天有多位角色时，点击日期格/日号会弹出模态选择窗口列出
+  当天全部角色，点选其中一位后才回主页选中；点击具体的角色名则直接选中该角色。
+  随后关闭日历并调用主窗口的 on_select_character 回调，让主页面自动选中该角色并
+  显示其生日详情。
 - 仅收录该年该月真实存在日期上的生日：8 月 32 日等「虚拟生日」永不显示；
   2 月 29 日只在闰年 2 月出现；非法/缺失生日忽略。
 
@@ -31,6 +36,9 @@ _CELL_PAD = 2
 _GRID_WIDTH = 7 * (_CELL_SIZE + 2 * _CELL_PAD)
 # 正方形下方留给角色名的字号（7 磅）：单行可容纳默认最长 9 字符的日文名而不换行。
 _NAME_FONT = ("Microsoft YaHei UI", 7)
+# 多人选择窗口固定可见的角色按钮行数：超过该数量的日期把按钮列表放进可滚动区域，
+# 标题/提示/取消按钮保持固定，避免同一天角色很多时窗口被拉得过高。
+_CHOOSER_VISIBLE_ROWS = 5
 
 
 def _parse_month_day(raw_birthday):
@@ -69,8 +77,8 @@ def month_weeks(year, month):
     return [[day if day.month == month else None for day in week] for week in weeks]
 
 
-def month_birthdays(year, month, birthday_data, names, order=None):
-    """收集某年某月真实日期上的生日角色。
+def month_birthday_entries(year, month, birthday_data, names, order=None):
+    """收集某年某月真实日期上的生日角色，并同时保留键名与显示名。
 
     参数:
         year: 正在显示的公历年份，用于判定 2 月天数等真实日期边界。
@@ -80,11 +88,12 @@ def month_birthdays(year, month, birthday_data, names, order=None):
         order: 可选角色键名顺序（如主界面 all_characters）；为 None 时按
             birthday_data 的插入顺序遍历。只处理在 birthday_data 中的键。
     返回:
-        dict[int, list[str]]：日号 -> 当天生日的显示名列表（保持 order 顺序）。
-        只收录 month 与显示月份相同且 1 <= day <= 当月真实天数
-        （calendar.monthrange(year, month)[1]）的条目；因此 08-32 等不存在的
-        日期永远被跳过，02-29 只在闰年 2 月（当月 29 天）出现。非法/缺失
-        生日忽略。纯函数，不修改输入、不访问文件或时钟。
+        dict[int, list[tuple[str, str]]]：日号 -> 当天角色的 (键名, 显示名) 列表，
+        保持 order 顺序并对键去重。只收录 month 与显示月份相同且
+        1 <= day <= 当月真实天数（calendar.monthrange(year, month)[1]）的条目；
+        因此 08-32 等不存在的日期永远被跳过，02-29 只在闰年 2 月出现。非法/缺失
+        生日忽略。纯函数，不修改输入、不访问文件或时钟；键名供日历点击回主页时
+        定位要选中的角色，显示名用于格内标注。
     """
     days_in_month = calendar.monthrange(year, month)[1]
     keys = list(order) if order is not None else list(birthday_data.keys())
@@ -100,8 +109,19 @@ def month_birthdays(year, month, birthday_data, names, order=None):
         birth_month, birth_day = parsed
         if birth_month != month or birth_day > days_in_month:
             continue
-        grouped.setdefault(birth_day, []).append(names.get(key, key))
+        grouped.setdefault(birth_day, []).append((key, names.get(key, key)))
     return grouped
+
+
+def month_birthdays(year, month, birthday_data, names, order=None):
+    """收集某年某月真实日期上的生日角色显示名（month_birthday_entries 的简版）。
+
+    参数与 month_birthday_entries 相同；返回 dict[int, list[str]]：日号 -> 显示名
+    列表。只返回名字、不暴露键名，供统计/显示或旧测试使用；日期过滤规则与
+    month_birthday_entries 完全一致，不修改输入、不访问文件或时钟。
+    """
+    entries = month_birthday_entries(year, month, birthday_data, names, order)
+    return {day: [name for _key, name in items] for day, items in entries.items()}
 
 
 def month_title(year, month, lang="zh"):
@@ -124,7 +144,8 @@ def _shorten_name(name, limit=9):
     return name if len(name) <= limit else name[:limit - 1] + "…"
 
 
-def open_calendar(parent, translator, birthday_data, names, order=None, today=None):
+def open_calendar(parent, translator, birthday_data, names, order=None, today=None,
+                  on_select_character=None):
     """打开桌面版生日日历窗口并返回其 Toplevel 控件。
 
     窗口布局（从上到下）：
@@ -141,12 +162,20 @@ def open_calendar(parent, translator, birthday_data, names, order=None, today=No
         order: 可选角色键名顺序；为 None 时使用 birthday_data 的顺序。
         today: 可选的当前日期 date 对象（主窗口传 clock.today()，便于测试
             指定日期）；为 None 时使用系统本地日期。
+        on_select_character: 可选回调，接收角色键名。提供时，带生日的日期格、
+            日号与角色名都变成可点击（鼠标手形光标）：当天只有一位角色时，点击
+            日期格/日号直接选中该角色；当天有多位角色时，点击日期格/日号弹出选择
+            窗口列出当天全部角色，点选某位后回调；点击具体角色名直接回调该角色。
+            回调前先销毁相关窗口，由主窗口把角色设为当前选中并回到主界面。为 None
+            时不绑定点击事件。
     返回:
         新建的 tk.Toplevel 窗口对象；关闭后该窗口销毁。
     副作用:
         创建 Tk 顶层窗口、月历控件与滚动条，并调用 grab_set 捕获输入；关闭时
         释放 grab。翻月/回到本月只重建固定正方形网格并重置滚动位置，不写磁盘、
         不改变主窗口状态与语言。鼠标滚轮可上下滚动日期区；Esc 与关闭按钮销毁窗口。
+        点击可选的生日日期/角色名会销毁窗口并触发 on_select_character 回调（由调用方
+        负责选中角色与聚焦主窗口）；未提供回调时日历只读不可点选。
     """
     from datetime import date as _date
 
@@ -243,6 +272,226 @@ def open_calendar(parent, translator, birthday_data, names, order=None, today=No
 
     grid_canvas.bind("<Configure>", _center_grid)
 
+    def _pick_character(key):
+        """点击日历中有生日的日期/角色名：关闭日历并通知主窗口选中该角色。
+
+        参数:
+            key: 要选中的角色键名。无返回值；未提供 on_select_character 回调时
+            不做任何事（保持只读日历行为）。先销毁月历 Toplevel 释放 grab，
+            再调用回调，使主窗口能够显示并聚焦到选中角色。
+        """
+        if on_select_character is None:
+            return
+        win.destroy()
+        on_select_character(key)
+
+    def _bind_pick(widget, key):
+        """给角色名 Label 设置手形光标并绑定左键直接选该角色。
+
+        参数:
+            widget: 要绑定的 Tk 控件（角色名 Label）。
+            key: 点击该控件后应传给 on_select_character 的角色键名。
+        副作用: 修改光标并注册 <Button-1> 绑定；无返回值。仅应在 on_select_character
+            已提供时调用。用默认参数捕获 key，避免循环变量稍后变化影响回调。
+        """
+        widget.configure(cursor="hand2")
+        widget.bind("<Button-1>", lambda _event, _key=key: _pick_character(_key))
+
+    # 当前打开的角色选择窗口（同一时间最多一个，避免重复点击日期格叠出多个弹窗）。
+    choice_state = {"window": None}
+
+    def _open_character_chooser(entries, year, month, day):
+        """当天有多位生日角色时弹出模态选择窗口，列出当天全部角色供选择。
+
+        参数:
+            entries: 当天的 (角色键名, 显示名) 列表（按角色顺序）；包含格内因
+                最多显示 3 位而折叠的角色，确保所有当天生日角色都可选。
+            year/month/day: 所点击的日期，仅用于生成提示文案。
+        返回:
+            无返回值。若已有选择窗口打开则把它提到前台并返回。
+        副作用:
+            创建 win 的模态子 Toplevel，显示标题、提示语、每个角色一个按钮与
+            取消按钮；点选角色先销毁选择窗口再调用 _pick_character（进而关闭
+            日历并回调主窗口），取消/Esc/窗口关闭只销毁选择窗口并恢复日历 grab，
+            不改变选中角色或主窗口状态。当天角色超过 5 位（_CHOOSER_VISIBLE_ROWS）时，
+            角色按钮列表改为固定显示 5 行高度的 Canvas 滚动区（右侧滚动条 +
+            鼠标滚轮可上下滚动），标题、提示语与取消按钮始终固定可见。
+        """
+        existing = choice_state["window"]
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            existing.focus_force()
+            return
+        chooser = tk.Toplevel(win)
+        choice_state["window"] = chooser
+        chooser.title(t("calendar_choose_title"))
+        chooser.configure(bg=theme.BG)
+        chooser.transient(win)
+        chooser.resizable(False, False)
+
+        panel = tk.Frame(chooser, bg=theme.BG)
+        panel.pack(fill="both", expand=True, padx=20, pady=16)
+        tk.Label(panel, text=t("calendar_choose_title"), bg=theme.BG, fg=theme.TEXT,
+                 font=theme.FONT_NAME, anchor="w").pack(fill="x")
+        tk.Label(panel, text=t("calendar_choose_prompt", year=year, month=month,
+                               day=day, n=len(entries)),
+                 bg=theme.BG, fg=theme.SUBTEXT, font=theme.FONT_SUB, anchor="w",
+                 justify="left", wraplength=300).pack(fill="x", pady=(6, 10))
+
+        def _restore_calendar_grab():
+            """选择窗口关闭后清理引用、释放其 grab，并把输入焦点还给日历窗口。"""
+            choice_state["window"] = None
+            if win.winfo_exists():
+                try:
+                    win.grab_set()
+                except tk.TclError:
+                    pass
+                win.focus_set()
+
+        def _cancel_choice(_event=None):
+            """取消选择：只销毁选择窗口并回到日历，不改变角色或页面状态。"""
+            if chooser.winfo_exists():
+                try:
+                    chooser.grab_release()
+                except tk.TclError:
+                    pass
+                chooser.destroy()
+            _restore_calendar_grab()
+
+        def _choose_character(key):
+            """在选择窗口点选角色：先销毁选择窗口，再按正常流程回主页选中该角色。"""
+            if chooser.winfo_exists():
+                try:
+                    chooser.grab_release()
+                except tk.TclError:
+                    pass
+                chooser.destroy()
+            choice_state["window"] = None
+            _pick_character(key)
+
+        def _make_option_button(parent_widget, char_key, display_name):
+            """创建选择窗口内的单个角色按钮并返回控件（未布局）。
+
+            参数:
+                parent_widget: 按钮的父容器（普通列表为 panel，可滚动列表为
+                    Canvas 内部 Frame）。
+                char_key: 该按钮对应的角色键名，点击时原样传给 _choose_character。
+                display_name: 按钮显示的完整角色名（不截断）。
+            返回:
+                尚未 pack/grid 的 tk.Button，由调用方按是否滚动决定布局方式。
+            """
+            return tk.Button(
+                parent_widget, text=display_name,
+                command=lambda k=char_key: _choose_character(k),
+                bg=theme.CARD_BG, fg=theme.ACCENT, activebackground=theme.CARD_BORDER,
+                activeforeground=theme.ACCENT, relief="flat", bd=1,
+                highlightthickness=1, highlightbackground=theme.CARD_BORDER,
+                font=theme.FONT_SUB, cursor="hand2", anchor="w", padx=10, pady=6,
+            )
+
+        if len(entries) > _CHOOSER_VISIBLE_ROWS:
+            # 超过 5 位角色：固定高度显示恰好 5 个按钮，其余角色用右侧滚动条或鼠标滚轮查看。
+            list_host = tk.Frame(panel, bg=theme.BG)
+            list_host.pack(fill="x")
+            options_canvas = tk.Canvas(list_host, bg=theme.BG, highlightthickness=0, bd=0,
+                                       width=320, height=1)
+            options_scrollbar = tk.Scrollbar(list_host, orient="vertical",
+                                             command=options_canvas.yview)
+            options_canvas.configure(yscrollcommand=options_scrollbar.set)
+            options_scrollbar.pack(side="right", fill="y")
+            options_canvas.pack(side="left", fill="both", expand=True)
+            options_frame = tk.Frame(options_canvas, bg=theme.BG)
+            options_window = options_canvas.create_window((0, 0), window=options_frame,
+                                                          anchor="nw")
+            options_buttons = []
+            for char_key, display_name in entries:
+                button = _make_option_button(options_frame, char_key, display_name)
+                button.pack(fill="x", pady=2)
+                options_buttons.append(button)
+            options_frame.update_idletasks()
+            # 每个按钮占 reqheight + 上下各 2 像素 pady；取前 5 个按钮的总高度作为视口高度，
+            # 这样窗口正好显示 5 行，第 6 个及以后的按钮需要向下滚动才能看到。
+            visible_height = sum(button.winfo_reqheight() + 4
+                                 for button in options_buttons[:_CHOOSER_VISIBLE_ROWS])
+            options_canvas.configure(height=visible_height)
+
+            def _resize_options(event):
+                """窗口确定宽度后把内部 Frame 拉满 Canvas 宽度，让角色按钮横向填满。"""
+                options_canvas.itemconfigure(options_window, width=max(1, event.width))
+
+            def _sync_options_scrollregion(_event=None):
+                """内部列表尺寸变化时同步 Canvas 的滚动范围（覆盖全部角色按钮）。"""
+                options_canvas.configure(scrollregion=(
+                    0, 0, options_frame.winfo_reqwidth(), options_frame.winfo_reqheight()))
+
+            options_canvas.bind("<Configure>", _resize_options)
+            options_frame.bind("<Configure>", _sync_options_scrollregion)
+
+            def _on_chooser_wheel(event):
+                """鼠标滚轮上下滚动角色按钮列表；标题、提示与取消按钮不随滚动移动。"""
+                delta = getattr(event, "delta", 0)
+                if delta:
+                    options_canvas.yview_scroll(int(-delta / 120), "units")
+
+            chooser.bind("<MouseWheel>", _on_chooser_wheel)
+            # X11 风格滚轮事件（部分 Tk/Linux 环境用 Button-4/5 表示上下滚）。
+            chooser.bind("<Button-4>", lambda _event: options_canvas.yview_scroll(-1, "units"))
+            chooser.bind("<Button-5>", lambda _event: options_canvas.yview_scroll(1, "units"))
+        else:
+            # 5 位及以内：保持简单紧凑的整行按钮列表，无需滚动。
+            for char_key, display_name in entries:
+                _make_option_button(panel, char_key, display_name).pack(fill="x", pady=2)
+
+        # 取消按钮放在列表之外、面板底部固定位置：滚动角色列表时它始终可见。
+        tk.Button(panel, text=t("btn_cancel"), command=_cancel_choice,
+                  bg=theme.BG, fg=theme.SUBTEXT, activebackground=theme.CARD_BORDER,
+                  activeforeground=theme.TEXT, relief="flat", bd=0, font=theme.FONT_SUB,
+                  cursor="hand2", padx=10, pady=5).pack(anchor="e", pady=(10, 0))
+
+        chooser.protocol("WM_DELETE_WINDOW", _cancel_choice)
+        chooser.bind("<Escape>", _cancel_choice)
+        chooser.update_idletasks()
+        width = max(320, min(460, chooser.winfo_reqwidth()))
+        height = chooser.winfo_reqheight()
+        pos_x = win.winfo_rootx() + max(0, (win.winfo_width() - width) // 2)
+        pos_y = win.winfo_rooty() + max(0, (win.winfo_height() - height) // 2)
+        chooser.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
+        try:
+            chooser.grab_set()
+        except tk.TclError:
+            pass
+        chooser.focus_force()
+
+    def _activate_day(entries, year, month, day):
+        """点击日期格/日号时的统一入口：单角色直接选中，多角色弹出选择窗口。
+
+        参数:
+            entries: 当天所有 (键名, 显示名) 列表；空列表或未提供回调时不做任何事。
+            year/month/day: 所点击日期，用于多角色选择窗口的提示文案。
+        副作用: 单角色调用 _pick_character（关闭日历并回主页）；多角色调用
+            _open_character_chooser；无返回值。
+        """
+        if on_select_character is None or not entries:
+            return
+        if len(entries) == 1:
+            _pick_character(entries[0][0])
+        else:
+            _open_character_chooser(entries, year, month, day)
+
+    def _bind_day(widget, entries, year, month, day):
+        """给日期格空白、日号或“另有 N 位”Label 绑定日期级点击事件。
+
+        参数:
+            widget: 要绑定 <Button-1> 的 Tk 控件。
+            entries: 当天全部 (键名, 显示名) 列表；用元组快照作为默认参数，避免
+                循环变量变化或后续重绘影响已绑定回调。
+            year/month/day: 所点击的日期，多角色时传给选择窗口显示提示。
+        副作用: 设置手形光标并注册左键绑定；无返回值。
+        """
+        widget.configure(cursor="hand2")
+        widget.bind("<Button-1>", lambda _event, _entries=tuple(entries), _y=year,
+                    _m=month, _d=day: _activate_day(_entries, _y, _m, _d))
+
     def _shift(delta):
         """切换到相邻月份：delta 为 -1（上个月）或 +1（下个月）。
 
@@ -293,8 +542,8 @@ def open_calendar(parent, translator, birthday_data, names, order=None, today=No
             weekday_host.columnconfigure(col, weight=0, minsize=_CELL_SIZE)
 
         weeks = month_weeks(year, month)
-        birthdays = month_birthdays(year, month, birthday_data, names, order)
-        total = sum(len(v) for v in birthdays.values())
+        birthday_entries = month_birthday_entries(year, month, birthday_data, names, order)
+        total = sum(len(v) for v in birthday_entries.values())
         summary_label.config(text=t("calendar_summary", n=total))
         for row_index, week in enumerate(weeks):
             for col_index, day in enumerate(week):
@@ -305,7 +554,10 @@ def open_calendar(parent, translator, birthday_data, names, order=None, today=No
                     empty.grid(row=row_index, column=col_index, padx=_CELL_PAD,
                                pady=_CELL_PAD, sticky="nsew")
                     continue
-                day_names = birthdays.get(day.day, [])
+                day_entries = birthday_entries.get(day.day, [])
+                day_names = [name for _key, name in day_entries]
+                first_key = day_entries[0][0] if day_entries else None
+                clickable = on_select_character is not None and first_key is not None
                 is_today = day == today
                 # 今天：浅蓝底 + ACCENT 粗边框（2 像素）；有生日：强调色边框。
                 cell_bg = "#EAF0F7" if is_today else theme.CARD_BG
@@ -320,19 +572,30 @@ def open_calendar(parent, translator, birthday_data, names, order=None, today=No
                           pady=_CELL_PAD, sticky="nsew")
                 day_color = theme.ACCENT_TODAY if is_today else (
                     theme.ACCENT if day_names else theme.TEXT)
-                tk.Label(cell, text=str(day.day), bg=cell_bg, fg=day_color,
-                         font=theme.FONT_META, anchor="w").pack(
-                             fill="x", padx=5, pady=(3, 0))
+                day_label = tk.Label(cell, text=str(day.day), bg=cell_bg, fg=day_color,
+                                     font=theme.FONT_META, anchor="w")
+                day_label.pack(fill="x", padx=5, pady=(3, 0))
+                # 点击日期格空白或日号：单角色直接选中；多角色弹出选择窗口列出全部角色。
+                if clickable:
+                    _bind_day(cell, day_entries, year, month, day.day)
+                    _bind_day(day_label, day_entries, year, month, day.day)
                 # 日期数字下方逐行列出当天角色名：最多 3 位，超出概括为 calendar_more。
                 # 使用较小字号并截断过长自定义名，确保单行显示、不撑破正方形。
-                for display_name in day_names[:3]:
-                    tk.Label(cell, text=_shorten_name(display_name), bg=cell_bg,
-                             fg=theme.ACCENT, font=_NAME_FONT, anchor="w").pack(
-                                 fill="x", padx=5, pady=(1, 0))
-                if len(day_names) > 3:
-                    tk.Label(cell, text=t("calendar_more", n=len(day_names) - 3),
-                             bg=cell_bg, fg=theme.SUBTEXT, font=_NAME_FONT,
-                             anchor="w").pack(fill="x", padx=5, pady=(1, 0))
+                # 每个角色名单独绑定自己的键名：同一天多位角色时点谁就回主页选谁。
+                for char_key, display_name in day_entries[:3]:
+                    name_label = tk.Label(cell, text=_shorten_name(display_name), bg=cell_bg,
+                                          fg=theme.ACCENT, font=_NAME_FONT, anchor="w")
+                    name_label.pack(fill="x", padx=5, pady=(1, 0))
+                    if clickable:
+                        _bind_pick(name_label, char_key)
+                if len(day_entries) > 3:
+                    more_label = tk.Label(cell, text=t("calendar_more", n=len(day_entries) - 3),
+                                          bg=cell_bg, fg=theme.SUBTEXT, font=_NAME_FONT,
+                                          anchor="w")
+                    more_label.pack(fill="x", padx=5, pady=(1, 0))
+                    if clickable:
+                        # 折叠提示也走日期级入口：多位角色时弹出完整选择窗口。
+                        _bind_day(more_label, day_entries, year, month, day.day)
 
         for col in range(7):
             grid_inner.columnconfigure(col, weight=0, minsize=_CELL_SIZE)

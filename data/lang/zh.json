@@ -69,6 +69,8 @@
     "calendar_summary": "本月 {n} 位角色生日",
     "calendar_weekdays": "一 二 三 四 五 六 日",
     "calendar_more": "另有 {n} 位",
+    "calendar_choose_title": "选择角色",
+    "calendar_choose_prompt": "{year}年{month}月{day}日有 {n} 位角色生日，请选择要在主页查看的角色：",
     "character_settings": "角色设置",
     "language_settings": "语言设置",
     "btn_close": "关闭",
